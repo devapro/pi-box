@@ -1,0 +1,157 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1420 990" width="1420" height="990" font-family="DejaVu Sans, Verdana, Arial, sans-serif">
+<rect x="0" y="0" width="1420" height="990" rx="0" fill="#fff" stroke="none" stroke-width="2"/>
+<text x="30" y="42" font-size="25" text-anchor="start" fill="#212529" font-weight="700">pi-box: подключение микрофона, усилителя и кнопки</text>
+<rect x="285" y="115" width="222" height="725" rx="12" fill="#ebfbee" stroke="#8ce99a" stroke-width="2"/>
+<text x="300" y="500" font-size="15" text-anchor="start" fill="#2b8a3e" font-weight="700">Raspberry Pi 4</text>
+<path d="M300 152 L262 152 L262 90 L1010 90" fill="none" stroke="#fff" stroke-width="10" stroke-linejoin="round"/>
+<path d="M300 152 L262 152 L262 90 L1010 90" fill="none" stroke="#f08c00" stroke-width="4" stroke-linejoin="round"/>
+<path d="M300 288 L180 288" fill="none" stroke="#fff" stroke-width="10" stroke-linejoin="round"/>
+<path d="M300 288 L180 288" fill="none" stroke="#343a40" stroke-width="4" stroke-linejoin="round"/>
+<path d="M300 322 L180 322" fill="none" stroke="#fff" stroke-width="10" stroke-linejoin="round"/>
+<path d="M300 322 L180 322" fill="none" stroke="#0c8599" stroke-width="4" stroke-linejoin="round"/>
+<path d="M640 152 L710 152 M710 480 L1010 480 M710 152 L710 480" fill="none" stroke="#fff" stroke-width="10" stroke-linecap="square"/>
+<path d="M640 152 L710 152 M710 480 L1010 480 M710 152 L710 480" fill="none" stroke="#e03131" stroke-width="4" stroke-linecap="square"/>
+<path d="M640 220 L670 220 M670 520 L1010 520 M670 220 L670 520" fill="none" stroke="#fff" stroke-width="10" stroke-linecap="square"/>
+<path d="M640 220 L670 220 M670 520 L1010 520 M670 220 L670 520" fill="none" stroke="#343a40" stroke-width="4" stroke-linecap="square"/>
+<path d="M640 322 L790 322 M790 210 L1010 210 M790 680 L1010 680 M790 210 L790 680" fill="none" stroke="#fff" stroke-width="10" stroke-linecap="square"/>
+<path d="M640 322 L790 322 M790 210 L1010 210 M790 680 L1010 680 M790 210 L790 680" fill="none" stroke="#1971c2" stroke-width="4" stroke-linecap="square"/>
+<circle cx="790" cy="322" r="7" fill="#1971c2"/>
+<path d="M640 356 L750 356 M750 130 L1010 130 M750 170 L1010 170 M750 130 L750 356" fill="none" stroke="#fff" stroke-width="10" stroke-linecap="square"/>
+<path d="M640 356 L750 356 M750 130 L1010 130 M750 170 L1010 170 M750 130 L750 356" fill="none" stroke="#343a40" stroke-width="4" stroke-linecap="square"/>
+<circle cx="750" cy="170" r="7" fill="#343a40"/>
+<path d="M640 730 L830 730 M830 560 L1010 560 M830 560 L830 730" fill="none" stroke="#fff" stroke-width="10" stroke-linecap="square"/>
+<path d="M640 730 L830 730 M830 560 L1010 560 M830 560 L830 730" fill="none" stroke="#0c8599" stroke-width="4" stroke-linecap="square"/>
+<path d="M640 764 L870 764 M870 290 L1010 290 M870 290 L870 764" fill="none" stroke="#fff" stroke-width="10" stroke-linecap="square"/>
+<path d="M640 764 L870 764 M870 290 L1010 290 M870 290 L870 764" fill="none" stroke="#9c36b5" stroke-width="4" stroke-linecap="square"/>
+<path d="M640 798 L910 798 M910 640 L1010 640 M910 640 L910 798" fill="none" stroke="#fff" stroke-width="10" stroke-linecap="square"/>
+<path d="M640 798 L910 798 M910 640 L1010 640 M910 640 L910 798" fill="none" stroke="#a0522d" stroke-width="4" stroke-linecap="square"/>
+<path d="M640 870 L950 870 M950 250 L1010 250 M950 710 L1010 710 M950 250 L950 870" fill="none" stroke="#fff" stroke-width="10" stroke-linecap="square"/>
+<path d="M640 870 L950 870 M950 250 L1010 250 M950 710 L1010 710 M950 250 L950 870" fill="none" stroke="#2f9e44" stroke-width="4" stroke-linecap="square"/>
+<circle cx="950" cy="710" r="7" fill="#2f9e44"/>
+<path d="M300 730 L262 730 L262 870 L660 870" fill="none" stroke="#fff" stroke-width="10" stroke-linejoin="round"/>
+<path d="M300 730 L262 730 L262 870 L660 870" fill="none" stroke="#2f9e44" stroke-width="4" stroke-linejoin="round"/>
+<rect x="436" y="130" width="64" height="700" rx="6" fill="#212529" stroke="none" stroke-width="2"/>
+<circle cx="452" cy="152" r="11" fill="#f08c00" stroke="#ffd43b" stroke-width="3"/>
+<rect x="300" y="138" width="128" height="28" rx="6" fill="#f08c00" stroke="none" stroke-width="2"/>
+<text x="364.0" y="158" font-size="16" text-anchor="middle" fill="#fff" font-weight="700">1 · 3,3 В</text>
+<circle cx="484" cy="152" r="11" fill="#e03131" stroke="#ffd43b" stroke-width="3"/>
+<rect x="512" y="138" width="128" height="28" rx="6" fill="#e03131" stroke="none" stroke-width="2"/>
+<text x="576.0" y="158" font-size="16" text-anchor="middle" fill="#fff" font-weight="700">2 · 5 В</text>
+<path d="M640 152H640" stroke="#e03131" stroke-width="4"/>
+<circle cx="452" cy="186" r="11" fill="#868e96" stroke="none" stroke-width="3"/>
+<circle cx="484" cy="186" r="11" fill="#868e96" stroke="none" stroke-width="3"/>
+<circle cx="452" cy="220" r="11" fill="#868e96" stroke="none" stroke-width="3"/>
+<circle cx="484" cy="220" r="11" fill="#343a40" stroke="#ffd43b" stroke-width="3"/>
+<rect x="512" y="206" width="128" height="28" rx="6" fill="#343a40" stroke="none" stroke-width="2"/>
+<text x="576.0" y="226" font-size="16" text-anchor="middle" fill="#fff" font-weight="700">6 · GND</text>
+<path d="M640 220H640" stroke="#343a40" stroke-width="4"/>
+<circle cx="452" cy="254" r="11" fill="#868e96" stroke="none" stroke-width="3"/>
+<circle cx="484" cy="254" r="11" fill="#868e96" stroke="none" stroke-width="3"/>
+<circle cx="452" cy="288" r="11" fill="#343a40" stroke="#ffd43b" stroke-width="3"/>
+<rect x="300" y="274" width="128" height="28" rx="6" fill="#343a40" stroke="none" stroke-width="2"/>
+<text x="364.0" y="294" font-size="16" text-anchor="middle" fill="#fff" font-weight="700">9 · GND</text>
+<circle cx="484" cy="288" r="11" fill="#868e96" stroke="none" stroke-width="3"/>
+<circle cx="452" cy="322" r="11" fill="#0c8599" stroke="#ffd43b" stroke-width="3"/>
+<rect x="300" y="308" width="128" height="28" rx="6" fill="#0c8599" stroke="none" stroke-width="2"/>
+<text x="364.0" y="328" font-size="16" text-anchor="middle" fill="#fff" font-weight="700">11 · GPIO17</text>
+<circle cx="484" cy="322" r="11" fill="#1971c2" stroke="#ffd43b" stroke-width="3"/>
+<rect x="512" y="308" width="128" height="28" rx="6" fill="#1971c2" stroke="none" stroke-width="2"/>
+<text x="576.0" y="328" font-size="16" text-anchor="middle" fill="#fff" font-weight="700">12 · GPIO18</text>
+<path d="M640 322H640" stroke="#1971c2" stroke-width="4"/>
+<circle cx="452" cy="356" r="11" fill="#868e96" stroke="none" stroke-width="3"/>
+<circle cx="484" cy="356" r="11" fill="#343a40" stroke="#ffd43b" stroke-width="3"/>
+<rect x="512" y="342" width="128" height="28" rx="6" fill="#343a40" stroke="none" stroke-width="2"/>
+<text x="576.0" y="362" font-size="16" text-anchor="middle" fill="#fff" font-weight="700">14 · GND</text>
+<path d="M640 356H640" stroke="#343a40" stroke-width="4"/>
+<circle cx="452" cy="390" r="11" fill="#868e96" stroke="none" stroke-width="3"/>
+<circle cx="484" cy="390" r="11" fill="#868e96" stroke="none" stroke-width="3"/>
+<circle cx="452" cy="424" r="11" fill="#868e96" stroke="none" stroke-width="3"/>
+<circle cx="484" cy="424" r="11" fill="#868e96" stroke="none" stroke-width="3"/>
+<circle cx="452" cy="458" r="11" fill="#868e96" stroke="none" stroke-width="3"/>
+<circle cx="484" cy="458" r="11" fill="#868e96" stroke="none" stroke-width="3"/>
+<circle cx="452" cy="492" r="11" fill="#868e96" stroke="none" stroke-width="3"/>
+<circle cx="484" cy="492" r="11" fill="#868e96" stroke="none" stroke-width="3"/>
+<circle cx="452" cy="526" r="11" fill="#868e96" stroke="none" stroke-width="3"/>
+<circle cx="484" cy="526" r="11" fill="#868e96" stroke="none" stroke-width="3"/>
+<circle cx="452" cy="560" r="11" fill="#868e96" stroke="none" stroke-width="3"/>
+<circle cx="484" cy="560" r="11" fill="#868e96" stroke="none" stroke-width="3"/>
+<circle cx="452" cy="594" r="11" fill="#868e96" stroke="none" stroke-width="3"/>
+<circle cx="484" cy="594" r="11" fill="#868e96" stroke="none" stroke-width="3"/>
+<circle cx="452" cy="628" r="11" fill="#868e96" stroke="none" stroke-width="3"/>
+<circle cx="484" cy="628" r="11" fill="#868e96" stroke="none" stroke-width="3"/>
+<circle cx="452" cy="662" r="11" fill="#868e96" stroke="none" stroke-width="3"/>
+<circle cx="484" cy="662" r="11" fill="#868e96" stroke="none" stroke-width="3"/>
+<circle cx="452" cy="696" r="11" fill="#868e96" stroke="none" stroke-width="3"/>
+<circle cx="484" cy="696" r="11" fill="#868e96" stroke="none" stroke-width="3"/>
+<circle cx="452" cy="730" r="11" fill="#2f9e44" stroke="#ffd43b" stroke-width="3"/>
+<rect x="300" y="716" width="128" height="28" rx="6" fill="#2f9e44" stroke="none" stroke-width="2"/>
+<text x="364.0" y="736" font-size="16" text-anchor="middle" fill="#fff" font-weight="700">35 · GPIO19</text>
+<circle cx="484" cy="730" r="11" fill="#0c8599" stroke="#ffd43b" stroke-width="3"/>
+<rect x="512" y="716" width="128" height="28" rx="6" fill="#0c8599" stroke="none" stroke-width="2"/>
+<text x="576.0" y="736" font-size="16" text-anchor="middle" fill="#fff" font-weight="700">36 · GPIO16</text>
+<path d="M640 730H640" stroke="#0c8599" stroke-width="4"/>
+<circle cx="452" cy="764" r="11" fill="#868e96" stroke="none" stroke-width="3"/>
+<circle cx="484" cy="764" r="11" fill="#9c36b5" stroke="#ffd43b" stroke-width="3"/>
+<rect x="512" y="750" width="128" height="28" rx="6" fill="#9c36b5" stroke="none" stroke-width="2"/>
+<text x="576.0" y="770" font-size="16" text-anchor="middle" fill="#fff" font-weight="700">38 · GPIO20</text>
+<path d="M640 764H640" stroke="#9c36b5" stroke-width="4"/>
+<circle cx="452" cy="798" r="11" fill="#868e96" stroke="none" stroke-width="3"/>
+<circle cx="484" cy="798" r="11" fill="#a0522d" stroke="#ffd43b" stroke-width="3"/>
+<rect x="512" y="784" width="128" height="28" rx="6" fill="#a0522d" stroke="none" stroke-width="2"/>
+<text x="576.0" y="804" font-size="16" text-anchor="middle" fill="#fff" font-weight="700">40 · GPIO21</text>
+<path d="M640 798H640" stroke="#a0522d" stroke-width="4"/>
+<text x="300" y="196" font-size="13" text-anchor="start" fill="#2b8a3e" font-weight="400">пин 1 – у края</text>
+<text x="300" y="213" font-size="13" text-anchor="start" fill="#2b8a3e" font-weight="400">с картой microSD</text>
+<text x="300" y="800" font-size="13" text-anchor="start" fill="#2b8a3e" font-weight="400">USB и Ethernet</text>
+<text x="300" y="817" font-size="13" text-anchor="start" fill="#2b8a3e" font-weight="400">с этой стороны</text>
+<rect x="40" y="256" width="140" height="98" rx="8" fill="#f1f3f5" stroke="#868e96" stroke-width="2"/>
+<text x="110" y="298" font-size="18" text-anchor="middle" fill="#212529" font-weight="700">Кнопка</text>
+<text x="110" y="322" font-size="14" text-anchor="middle" fill="#212529" font-weight="400">без фиксации</text>
+<rect x="1010" y="62" width="270" height="258" rx="12" fill="#e7f5ff" stroke="#4dabf7" stroke-width="2"/>
+<text x="1265" y="92" font-size="20" text-anchor="end" fill="#212529" font-weight="700">INMP441</text>
+<text x="1265" y="116" font-size="14" text-anchor="end" fill="#495057" font-weight="400">микрофон</text>
+<text x="1265" y="136" font-size="14" text-anchor="end" fill="#495057" font-weight="400">только 3,3 В!</text>
+<circle cx="1010" cy="90" r="7" fill="#f08c00" stroke="#f08c00" stroke-width="2"/>
+<text x="1026" y="96" font-size="17" text-anchor="start" fill="#f08c00" font-weight="700">VDD</text>
+<circle cx="1010" cy="130" r="7" fill="#343a40" stroke="#343a40" stroke-width="2"/>
+<text x="1026" y="136" font-size="17" text-anchor="start" fill="#343a40" font-weight="700">GND</text>
+<circle cx="1010" cy="170" r="7" fill="#343a40" stroke="#343a40" stroke-width="2"/>
+<text x="1026" y="176" font-size="17" text-anchor="start" fill="#343a40" font-weight="700">L/R</text>
+<circle cx="1010" cy="210" r="7" fill="#1971c2" stroke="#1971c2" stroke-width="2"/>
+<text x="1026" y="216" font-size="17" text-anchor="start" fill="#1971c2" font-weight="700">SCK</text>
+<circle cx="1010" cy="250" r="7" fill="#2f9e44" stroke="#2f9e44" stroke-width="2"/>
+<text x="1026" y="256" font-size="17" text-anchor="start" fill="#2f9e44" font-weight="700">WS</text>
+<circle cx="1010" cy="290" r="7" fill="#9c36b5" stroke="#9c36b5" stroke-width="2"/>
+<text x="1026" y="296" font-size="17" text-anchor="start" fill="#9c36b5" font-weight="700">SD</text>
+<rect x="1010" y="450" width="270" height="292" rx="12" fill="#e7f5ff" stroke="#4dabf7" stroke-width="2"/>
+<text x="1265" y="480" font-size="20" text-anchor="end" fill="#212529" font-weight="700">MAX98357A</text>
+<text x="1265" y="504" font-size="14" text-anchor="end" fill="#495057" font-weight="400">усилитель</text>
+<circle cx="1010" cy="480" r="7" fill="#e03131" stroke="#e03131" stroke-width="2"/>
+<text x="1026" y="486" font-size="17" text-anchor="start" fill="#e03131" font-weight="700">VIN</text>
+<circle cx="1010" cy="520" r="7" fill="#343a40" stroke="#343a40" stroke-width="2"/>
+<text x="1026" y="526" font-size="17" text-anchor="start" fill="#343a40" font-weight="700">GND</text>
+<circle cx="1010" cy="560" r="7" fill="#0c8599" stroke="#0c8599" stroke-width="2"/>
+<text x="1026" y="566" font-size="17" text-anchor="start" fill="#0c8599" font-weight="700">SD</text>
+<circle cx="1010" cy="600" r="7" fill="#fff" stroke="#868e96" stroke-width="2"/>
+<text x="1026" y="606" font-size="17" text-anchor="start" fill="#868e96" font-weight="700">GAIN</text>
+<circle cx="1010" cy="640" r="7" fill="#a0522d" stroke="#a0522d" stroke-width="2"/>
+<text x="1026" y="646" font-size="17" text-anchor="start" fill="#a0522d" font-weight="700">DIN</text>
+<circle cx="1010" cy="680" r="7" fill="#1971c2" stroke="#1971c2" stroke-width="2"/>
+<text x="1026" y="686" font-size="17" text-anchor="start" fill="#1971c2" font-weight="700">BCLK</text>
+<circle cx="1010" cy="710" r="7" fill="#2f9e44" stroke="#2f9e44" stroke-width="2"/>
+<text x="1026" y="716" font-size="17" text-anchor="start" fill="#2f9e44" font-weight="700">LRC</text>
+<text x="1082" y="606" font-size="14" text-anchor="start" fill="#868e96" font-weight="400">не подключать</text>
+<path d="M1280 540 L1335 540" fill="none" stroke="#fff" stroke-width="10" stroke-linejoin="round"/>
+<path d="M1280 540 L1335 540" fill="none" stroke="#495057" stroke-width="4" stroke-linejoin="round"/>
+<text x="1262" y="546" font-size="20" text-anchor="middle" fill="#212529" font-weight="700">+</text>
+<path d="M1280 660 L1335 660" fill="none" stroke="#fff" stroke-width="10" stroke-linejoin="round"/>
+<path d="M1280 660 L1335 660" fill="none" stroke="#495057" stroke-width="4" stroke-linejoin="round"/>
+<text x="1262" y="666" font-size="20" text-anchor="middle" fill="#212529" font-weight="700">–</text>
+<rect x="1335" y="520" width="24" height="160" rx="4" fill="#adb5bd" stroke="#495057" stroke-width="2"/>
+<path d="M1359 545 L1395 515 V685 L1359 655Z" fill="#dee2e6" stroke="#495057" stroke-width="2"/>
+<text x="1405" y="715" font-size="16" text-anchor="end" fill="#212529" font-weight="700">Динамик</text>
+<text x="1405" y="735" font-size="14" text-anchor="end" fill="#212529" font-weight="400">4–8 Ом</text>
+<text x="30" y="925" font-size="16" text-anchor="start" fill="#212529" font-weight="400">● Точка – провода соединены. Пересечение без точки – не соединены.</text>
+<text x="30" y="952" font-size="16" text-anchor="start" fill="#212529" font-weight="400">GPIO18 и GPIO19 идут сразу к обоим модулям. SD у микрофона и SD у усилителя – разные сигналы.</text>
+<text x="30" y="979" font-size="16" text-anchor="start" fill="#212529" font-weight="400">Порядок выводов на вашем модуле может отличаться: смотрите на подписи на плате.</text>
+</svg>
