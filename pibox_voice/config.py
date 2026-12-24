@@ -1,0 +1,118 @@
+"""Settings from the repository's .env file (process environment wins)."""
+from __future__ import annotations
+
+import os
+from dataclasses import dataclass, field, fields
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+
+
+class ConfigError(Exception):
+    """A setting is missing or invalid. The message is shown to the user as is."""
+
+
+def parse_env(text: str) -> dict[str, str]:
+    """Parse KEY=VALUE lines. Quotes are optional; ' #' starts a comment in unquoted values."""
+    result: dict[str, str] = {}
+    for raw in text.splitlines():
+        line = raw.strip().removeprefix("\ufeff")
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        key, value = key.strip().removeprefix("export ").strip(), value.strip()
+        if value[:1] in ("'", '"'):
+            end = value.find(value[0], 1)
+            value = value[1:end] if end > 0 else value[1:]
+        elif value.startswith("#"):
+            value = ""
+        else:
+            value = value.split(" #", 1)[0].rstrip()
+        result[key] = value
+    return result
+
+
+def choice(*allowed: str):
+    def check(value: str) -> str:
+        if value.lower() not in allowed:
+            raise ValueError("допустимо: " + ", ".join(allowed))
+        return value.lower()
+    return check
+
+
+def number(kind, low, high):
+    def check(value: str):
+        try:
+            parsed = kind(value.replace(",", "."))
+        except ValueError:
+            raise ValueError("нужно число") from None
+        if not low <= parsed <= high:
+            raise ValueError(f"допустимо от {low} до {high}")
+        return parsed
+    return check
+
+
+def setting(env: str, default, check=str, secret: bool = False):
+    return field(default=default, repr=not secret, metadata={"env": env, "check": check})
+
+
+@dataclass(frozen=True)
+class Config:
+    openai_api_key: str = setting("OPENAI_API_KEY", "", secret=True)
+    openai_base_url: str = setting("OPENAI_BASE_URL", "https://api.openai.com/v1")
+    stt_model: str = setting("STT_MODEL", "gpt-transcribe")
+    tts_engine: str = setting("TTS_ENGINE", "openai", choice("openai", "piper"))
+    tts_model: str = setting("TTS_MODEL", "gpt-realtime-2.1-mini")
+    tts_voice: str = setting("TTS_VOICE", "marin")
+    piper_model: str = setting("PIPER_MODEL", "models/ru_RU-dmitri-medium.onnx")
+    agent_name: str = setting("AGENT_NAME", "Джарвис")
+    wake_engine: str = setting("WAKE_ENGINE", "micro", choice("micro", "vosk"))
+    wake_model: str = setting("WAKE_MODEL", "")
+    wake_word: str = setting("WAKE_WORD", "джарвис", str.lower)
+    wake_threshold: float | None = setting("WAKE_THRESHOLD", None, number(float, 0.05, 0.999))
+    followup_seconds: float = setting("FOLLOWUP_SECONDS", 6.0, number(float, 0, 60))
+    session_idle_minutes: float = setting("SESSION_IDLE_MINUTES", 15.0, number(float, 0, 1440))
+    max_answer_chars: int = setting("MAX_ANSWER_CHARS", 1500, number(int, 100, 20000))
+    mic_channel: str = setting("MIC_CHANNEL", "left", choice("left", "right", "mix"))
+    mic_gain_db: float = setting("MIC_GAIN_DB", 18.0, number(float, -20, 60))
+    volume: int = setting("VOLUME", 70, number(int, 0, 100))
+    button_gpio: int = setting("BUTTON_GPIO", 17, number(int, -1, 27))
+    audio_device: str = setting("AUDIO_DEVICE", "")
+    hermes_url: str = setting("HERMES_URL", "http://127.0.0.1:8642")
+    hermes_key: str = setting("HERMES_API_KEY", "", secret=True)
+
+    # Not user-facing: fixed timings of the state machine.
+    no_speech_seconds: float = 6.0
+    end_silence_seconds: float = 0.8
+    max_record_seconds: float = 30.0
+    waiting_tone_seconds: float = 4.0
+    tail_seconds: float = 0.15
+
+    def path(self, value: str) -> Path:
+        path = Path(value).expanduser()
+        return path if path.is_absolute() else ROOT / path
+
+    @property
+    def piper_installed(self) -> bool:
+        return self.path(self.piper_model).is_file()
+
+
+def load(env_file: Path | None = None, environ: dict[str, str] | None = None) -> Config:
+    env_file = env_file or ROOT / ".env"
+    values: dict[str, str] = {}
+    # .state/secrets.env is written by install.sh (the generated Hermes API key).
+    for path in (ROOT / ".state" / "secrets.env", env_file):
+        if path.is_file():
+            values |= parse_env(path.read_text(encoding="utf-8"))
+    values |= os.environ if environ is None else environ
+    kwargs = {}
+    for item in fields(Config):
+        env = item.metadata.get("env")
+        value = (values.get(env) or "").strip() if env else ""
+        if not value:
+            continue
+        try:
+            kwargs[item.name] = item.metadata["check"](value)
+        except ValueError as exc:
+            raise ConfigError(f"Неверное значение {env}={value!r} в .env: {exc}") from None
+    return Config(**kwargs)
