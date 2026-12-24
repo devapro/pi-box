@@ -1,0 +1,108 @@
+#!/usr/bin/env bash
+# Maintenance commands for pi-box.
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)"
+# shellcheck source=deploy/common.sh
+. "$ROOT/deploy/common.sh"
+
+usage() {
+    cat <<'TEXT'
+Использование: ./pibox КОМАНДА
+  status          состояние сервисов и память
+  logs [hermes]   журнал голосового сервиса или Hermes (выход: Ctrl+C)
+  restart         применить изменения .env и перезапустить
+  doctor          проверить звук, микрофон, ключ, Hermes и память
+  test-audio      проиграть ноты, записать и воспроизвести голос
+  say "текст"     произнести текст
+  ask "вопрос"    спросить без микрофона: ответ на экране и голосом
+  hermes ...      выполнить команду Hermes, например: ./pibox hermes config
+  update          скачать новую версию pi-box и установить
+  uninstall       удалить сервисы и настройки звука
+TEXT
+}
+
+voice() { (cd "$ROOT" && "$VENV/bin/python" -m pibox_voice "$@"); }
+
+# The sound card accepts one program at a time, so pause the service meanwhile.
+with_free_audio() {
+    if systemctl is-active --quiet pibox.service 2>/dev/null; then
+        sudo systemctl stop pibox.service
+        trap 'sudo systemctl start pibox.service' EXIT
+    fi
+    voice "$@"
+}
+
+memory() {
+    awk '/^MemAvailable/ { printf "  Свободно памяти: %d МБ\n", $2 / 1024 }' /proc/meminfo
+    local unit used
+    for unit in "${UNITS[@]}"; do
+        used="$(systemctl show -p MemoryCurrent --value "$unit" 2>/dev/null || true)"
+        case "$used" in '' | *[!0-9]*) used="нет данных" ;; *) used="$((used / 1048576)) МБ" ;; esac
+        printf '  %s: %s\n' "$unit" "$used"
+    done
+}
+
+[ $# -gt 0 ] || { usage; exit 2; }
+command="$1"
+shift
+case "$command" in
+    help | -h | --help) usage; exit 0 ;;
+    uninstall | update) ;;
+    *) [ -x "$VENV/bin/python" ] || die "pi-box не установлен. Запустите ./install.sh" ;;
+esac
+
+case "$command" in
+    status)
+        systemctl --no-pager --lines=0 status "${UNITS[@]}" || true
+        memory
+        ;;
+    logs)
+        case "${1:-}" in
+            "") journalctl -u pibox.service -n 100 -f ;;
+            hermes) journalctl -u pibox-hermes.service -n 100 -f ;;
+            *) die "неизвестный журнал: $1" ;;
+        esac
+        ;;
+    restart)
+        load_settings
+        check_settings
+        configure_hermes
+        sudo systemctl restart "${UNITS[@]}"
+        info "Перезапущено"
+        ;;
+    doctor)
+        code=0
+        with_free_audio doctor "$@" || code=1
+        for unit in "${UNITS[@]}"; do
+            systemctl is-enabled --quiet "$unit" 2>/dev/null || { echo "✗ сервис $unit не включён"; code=1; }
+        done
+        memory
+        exit "$code"
+        ;;
+    test-audio) with_free_audio test-audio ;;
+    say | ask)
+        [ $# -eq 1 ] || die "нужен текст в кавычках: ./pibox $command \"текст\""
+        with_free_audio "$command" "$1"
+        ;;
+    hermes) "$HERMES" "$@" ;;
+    update)
+        git -C "$ROOT" pull --ff-only || die "не удалось обновить: есть локальные правки или нет сети"
+        exec "$ROOT/install.sh" "$@"
+        ;;
+    uninstall)
+        sudo systemctl disable --now "${UNITS[@]}" 2>/dev/null || true
+        for unit in "${UNITS[@]}"; do sudo rm -f "/etc/systemd/system/${unit:?}"; done
+        sudo systemctl daemon-reload
+        if [ -f /boot/firmware/config.txt ]; then
+            temp="$(mktemp)"
+            "$ROOT/deploy/i2s-block.sh" remove < /boot/firmware/config.txt > "$temp"
+            sudo cp "$temp" /boot/firmware/config.txt
+            rm -f "${temp:?}"
+        fi
+        info "Сервисы удалены, I2S выключится после перезагрузки."
+        info "Память и настройки агента остались в $HERMES_HOME, рабочая папка – в $WORKSPACE."
+        info "Если они не нужны, удалите эти папки вручную."
+        ;;
+    *) usage >&2; exit 2 ;;
+esac

@@ -1,0 +1,28 @@
+[Unit]
+Description=pi-box: Hermes agent gateway
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+User=@USER@
+WorkingDirectory=@WORKSPACE@
+Environment=HOME=@HOME@ HERMES_HOME=@HERMES_HOME@ MALLOC_ARENA_MAX=2 LIGHTPANDA_DISABLE_TELEMETRY=true
+ExecStart=@HERMES@ gateway run
+Restart=always
+RestartSec=5
+KillMode=mixed
+TimeoutStopSec=30
+
+# The browser and tools must not push the voice service out of memory.
+MemoryHigh=1000M
+MemoryMax=1300M
+OOMScoreAdjust=500
+
+# No sudo even when the user has it without a password; system files are read-only.
+NoNewPrivileges=yes
+ProtectSystem=full
+ReadOnlyPaths=@ROOT@
+InaccessiblePaths=@ROOT@/.env @ROOT@/.state/secrets.env
+
+[Install]
+WantedBy=multi-user.target

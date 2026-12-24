@@ -1,0 +1,27 @@
+[Unit]
+Description=pi-box: voice assistant
+Wants=pibox-hermes.service
+After=pibox-hermes.service sound.target
+
+[Service]
+User=@USER@
+SupplementaryGroups=audio gpio
+WorkingDirectory=@ROOT@
+Environment=PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 MALLOC_ARENA_MAX=2 OPENBLAS_NUM_THREADS=1
+ExecStart=@ROOT@/.venv/bin/python -m pibox_voice run
+Restart=always
+RestartSec=5
+TimeoutStopSec=10
+
+Nice=-5
+MemoryHigh=500M
+MemoryMax=650M
+OOMScoreAdjust=-700
+
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=read-only
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target
