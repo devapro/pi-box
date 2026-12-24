@@ -135,7 +135,8 @@ cd pi-box
 ## Для разработчиков
 
 ```bash
-python3 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt
+python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
+.venv/bin/pip install -r requirements-dev.txt
 .venv/bin/python -m pytest tests          # железо и ключи не нужны
 uvx --from shellcheck-py shellcheck install.sh pibox deploy/*.sh
 ```

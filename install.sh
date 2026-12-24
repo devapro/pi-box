@@ -38,6 +38,9 @@ for argument in "$@"; do
     esac
 done
 
+# Otherwise every Hermes command may start downloading default plugins (Google, mobile app).
+export HERMES_DISABLE_LAZY_INSTALLS=1
+
 NEED_REBOOT=false
 APT_UPDATED=false
 

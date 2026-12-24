@@ -84,6 +84,8 @@ defaults=(
     # Show browser tools to the model directly: looking them up costs an extra LLM call.
     tools.tool_search.enabled off
     terminal.cwd "$WORKSPACE"
+    # No unpinned background downloads: default plugins also cost ~200 MB of RAM.
+    security.allow_lazy_installs false
 )
 
 apply() {
