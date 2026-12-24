@@ -1,0 +1,250 @@
+"""Real daemon code from microphone to speaker. Fake: arecord, aplay, OpenAI and Hermes.
+
+Real: wake word model, VAD, resampling, HTTP, WebSocket, sentence splitting, processes.
+"""
+import asyncio
+import contextlib
+import os
+import time
+import wave
+from pathlib import Path
+
+import aiohttp
+import numpy as np
+import pytest
+from aiohttp import web
+
+import fake_hermes
+import fake_openai
+from pibox_voice import stt, tts, wake
+from pibox_voice.assistant import Assistant, State
+from pibox_voice.audio import Microphone, Speaker
+from pibox_voice.config import Config
+from pibox_voice.hermes import HermesClient
+
+HERE = Path(__file__).parent
+
+
+def to_hardware(name: str) -> bytes:
+    """A mono wav file as 48 kHz stereo S32 on the left channel, followed by silence."""
+    with wave.open(str(HERE / "data" / name)) as source:
+        rate = source.getframerate()
+        mono = np.frombuffer(source.readframes(source.getnframes()), "<i2").astype(np.float64)
+    mono = np.concatenate([np.zeros(rate // 2), mono])
+    positions = np.arange(int(len(mono) * 48000 / rate)) * rate / 48000
+    left = (np.interp(positions, np.arange(len(mono)), mono) * 65536 / 8).astype("<i4")  # +18 dB is applied later
+    return np.stack([left, np.zeros_like(left)], axis=1).tobytes()
+
+
+class Bench:
+    def __init__(self, folder: Path) -> None:
+        self.folder = folder
+        self.openai, self.hermes = fake_openai.FakeOpenAI(), fake_hermes.FakeHermes()
+
+    @contextlib.asynccontextmanager
+    async def running(self, **settings):
+        runners, urls = [], []
+        for app in (self.openai.app(), self.hermes.app()):
+            runner = web.AppRunner(app, shutdown_timeout=0.1)
+            await runner.setup()
+            site = web.TCPSite(runner, "127.0.0.1", 0)
+            await site.start()
+            runners.append(runner)
+            urls.append(f"http://127.0.0.1:{site._server.sockets[0].getsockname()[1]}")
+        config = Config(**{"openai_api_key": fake_openai.KEY, "openai_base_url": urls[0] + "/v1",
+                           "hermes_url": urls[1], "hermes_key": fake_hermes.KEY, "volume": 100,
+                           "piper_model": "missing.onnx", "followup_seconds": 0, **settings})
+        async with aiohttp.ClientSession() as http:
+            self.box = Assistant(config, wake.create(config), stt.OpenAITranscriber(config, http),
+                                 HermesClient(config, http), tts.create(config, http), Speaker("fake", config.volume))
+            microphone = asyncio.create_task(
+                Microphone("fake", config.mic_channel, config.mic_gain_db).run(self.box.on_frame))
+            try:
+                await asyncio.sleep(0.3)
+                yield self.box
+                assert not microphone.done()
+            finally:
+                await self.box.close()
+                microphone.cancel()
+                with contextlib.suppress(asyncio.CancelledError):
+                    await microphone
+        for runner in runners:
+            await runner.cleanup()
+
+    def speak(self, *names: str) -> None:
+        temp = self.folder / "mic.tmp"
+        temp.write_bytes(b"".join(map(to_hardware, names)))
+        temp.rename(self.folder / "mic.raw")
+
+    async def state(self, state: State, timeout: float = 15) -> None:
+        deadline = time.monotonic() + timeout
+        while self.box.state is not state:
+            assert time.monotonic() < deadline, f"stuck in {self.box.state}, wanted {state}"
+            await asyncio.sleep(0.002)
+
+    def loud_seconds(self) -> list[float]:
+        """For each aplay run: how many seconds were not silent."""
+        result = []
+        for path in sorted(self.folder.glob("played-*.raw")):
+            data = path.read_bytes()
+            samples = np.frombuffer(data[:len(data) // 8 * 8], "<i4")[::2]
+            result.append(float((abs(samples) > 2**20).sum() / 48000))
+        return result
+
+
+@pytest.fixture
+def bench(tmp_path, monkeypatch):
+    monkeypatch.setenv("PIBOX_FAKE_AUDIO", str(tmp_path))
+    monkeypatch.setenv("PATH", f"{HERE / 'bin'}:{os.environ['PATH']}")
+    return Bench(tmp_path)
+
+
+def test_wake_word_to_spoken_answer(bench):
+    async def scenario():
+        async with bench.running(followup_seconds=1) as box:
+            bench.speak("hey_jarvis.wav")
+            await bench.state(State.LISTENING)
+            await asyncio.sleep(0.5)
+            bench.speak("question.wav")
+            for state in (State.THINKING, State.SPEAKING, State.LISTENING, State.IDLE):
+                await bench.state(state)
+            assert box.state is State.IDLE
+    asyncio.run(scenario())
+    form = bench.openai.forms[0]
+    assert form["model"] == "gpt-transcribe" and form["languages[]"] == "ru"
+    assert 1.0 < len(form["file"]) / 32000 < 5
+    assert bench.hermes.runs[0]["input"] == "Привет, как дела?" and "Джарвис" in bench.hermes.runs[0]["instructions"]
+    assert bench.openai.spoken == ["Здравствуйте!", "Это поддельный ответ.", "Он состоит из трёх предложений."]
+    assert bench.openai.sessions[0]["audio"]["output"]["voice"] == "marin"
+    assert max(bench.loud_seconds()) == pytest.approx(1.8, abs=0.15)  # three sentences of 0.6 s
+
+
+def test_ordinary_speech_does_not_wake(bench):
+    async def scenario():
+        async with bench.running() as box:
+            bench.speak("question.wav")
+            await asyncio.sleep(4)
+            assert box.state is State.IDLE
+    asyncio.run(scenario())
+    assert not bench.openai.forms
+
+
+def test_silence_after_the_button_returns_to_idle(bench):
+    async def scenario():
+        async with bench.running(no_speech_seconds=1.0) as box:
+            box.on_button()
+            await bench.state(State.LISTENING)
+            await bench.state(State.IDLE, 3)
+    asyncio.run(scenario())
+    assert not bench.openai.forms
+
+
+async def ask(bench, state):
+    bench.box.on_button()
+    await asyncio.sleep(0.5)
+    bench.speak("question.wav")
+    await bench.state(state)
+
+
+async def press_and_measure(bench) -> float:
+    """Seconds until the speaker process is gone and the state is IDLE."""
+    started = time.monotonic()
+    bench.box.on_button()
+    assert bench.box.state is State.IDLE
+    while bench.box._speaker._process:
+        await asyncio.sleep(0.001)
+        assert time.monotonic() - started < 1
+    return time.monotonic() - started
+
+
+def test_button_while_thinking_stops_the_run(bench):
+    async def scenario():
+        bench.hermes.delay = 5
+        async with bench.running():
+            await ask(bench, State.THINKING)
+            while not bench.hermes.runs:
+                await asyncio.sleep(0.005)
+            assert await press_and_measure(bench) < 0.2
+            await asyncio.sleep(0.2)
+            assert bench.hermes.stopped == ["run_1"]
+    asyncio.run(scenario())
+    assert not bench.openai.spoken
+
+
+def test_button_while_the_run_is_being_created(bench):
+    async def scenario():
+        bench.hermes.start_delay = 0.4
+        async with bench.running():
+            await ask(bench, State.THINKING)
+            while not bench.hermes.runs:
+                await asyncio.sleep(0.005)
+            assert await press_and_measure(bench) < 0.2
+            await asyncio.sleep(0.7)
+            assert bench.hermes.stopped == ["run_1"]
+    asyncio.run(scenario())
+
+
+def test_button_while_speaking_silences_and_allows_a_new_question(bench):
+    async def scenario():
+        bench.openai.audio_seconds = 5
+        bench.hermes.answer = ["Очень длинное предложение номер один. "] * 100
+        bench.hermes.delay = 0.1
+        async with bench.running():
+            await ask(bench, State.SPEAKING)
+            await asyncio.sleep(0.5)
+            assert await press_and_measure(bench) < 0.2
+            await asyncio.sleep(0.2)
+            assert bench.hermes.stopped == ["run_1"]
+            bench.openai.audio_seconds, bench.hermes.answer = 0.3, ["Новый короткий ответ."]
+            await ask(bench, State.SPEAKING)
+            await bench.state(State.IDLE)
+    asyncio.run(scenario())
+    assert bench.openai.spoken[-1] == "Новый короткий ответ."
+    assert bench.loud_seconds()[-1] == pytest.approx(0.3, abs=0.1)
+
+
+def test_approval_requests_are_denied(bench):
+    async def scenario():
+        bench.hermes.approval = True
+        async with bench.running():
+            await ask(bench, State.SPEAKING)
+            await bench.state(State.IDLE)
+    asyncio.run(scenario())
+    assert bench.hermes.approvals == [{"request_id": "p1", "execution_generation": 1, "choice": "deny"}]
+
+
+@pytest.mark.parametrize("fault", ["key", "quota", "hermes", "speech"])
+def test_failures_are_spoken(bench, fault):
+    settings = {}
+    if fault == "key":
+        settings["openai_api_key"] = "wrong"
+    elif fault == "quota":
+        bench.openai.transcription_status = 429
+    elif fault == "hermes":
+        settings["hermes_url"] = "http://127.0.0.1:9"
+    elif fault == "speech":
+        bench.openai.fail_speech = True
+
+    async def scenario():
+        async with bench.running(**settings):
+            await ask(bench, State.SPEAKING)
+            await bench.state(State.IDLE)
+    asyncio.run(scenario())
+    assert bench.loud_seconds()[-1] > 0.5
+
+
+def test_piper_replaces_a_failed_cloud_voice(bench, monkeypatch):
+    async def local(self, text):
+        bench.local = getattr(bench, "local", []) + [text]
+        yield bytes(2) * 12000
+    monkeypatch.setattr(tts.PiperSynthesizer, "synthesize", local)
+    model = bench.folder / "voice.onnx"
+    model.touch()
+    bench.openai.realtime_status = 503
+
+    async def scenario():
+        async with bench.running(piper_model=str(model)):
+            await ask(bench, State.SPEAKING)
+            await bench.state(State.IDLE)
+    asyncio.run(scenario())
+    assert bench.local == ["Здравствуйте!", "Это поддельный ответ.", "Он состоит из трёх предложений."]

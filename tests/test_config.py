@@ -1,0 +1,53 @@
+import pytest
+
+from pibox_voice.config import ROOT, ConfigError, load, parse_env
+
+
+def test_parse_env():
+    assert parse_env("""
+# comment
+A=1
+B = два слова   # note
+C="quoted # kept" # note
+D='x=y'
+export E=5
+F=
+G=   # only a comment
+H=sk-abc#def
+broken line
+""") == {"A": "1", "B": "два слова", "C": "quoted # kept", "D": "x=y", "E": "5", "F": "", "G": "", "H": "sk-abc#def"}
+
+
+def test_crlf_and_bom():
+    assert parse_env("\ufeffA=1\r\nB=2\r\n") == {"A": "1", "B": "2"}
+
+
+def write(tmp_path, text):
+    path = tmp_path / ".env"
+    path.write_text(text, encoding="utf-8")
+    return path
+
+
+def test_empty_values_mean_defaults(tmp_path):
+    config = load(write(tmp_path, "VOLUME=\nWAKE_THRESHOLD=\nAGENT_NAME=\n"), {})
+    assert (config.volume, config.wake_threshold, config.agent_name) == (70, None, "Джарвис")
+
+
+def test_values_and_environment_priority(tmp_path):
+    config = load(write(tmp_path, "VOLUME=30\nMIC_GAIN_DB=12,5\nMIC_CHANNEL=MIX\n"), {"VOLUME": "40"})
+    assert (config.volume, config.mic_gain_db, config.mic_channel) == (40, 12.5, "mix")
+
+
+@pytest.mark.parametrize("line", ["VOLUME=loud", "VOLUME=101", "MIC_CHANNEL=up", "WAKE_THRESHOLD=2", "BUTTON_GPIO=99"])
+def test_bad_values_name_the_setting(tmp_path, line):
+    with pytest.raises(ConfigError, match=line.split("=")[0]):
+        load(write(tmp_path, line), {})
+
+
+def test_secrets_are_not_in_repr(tmp_path):
+    assert "sk-secret" not in repr(load(write(tmp_path, "OPENAI_API_KEY=sk-secret"), {"HERMES_API_KEY": "sk-secret"}))
+
+
+def test_example_file_is_valid_and_lists_defaults():
+    config = load(ROOT / ".env.example", {})
+    assert config == load(ROOT / "missing", {})
