@@ -14,8 +14,10 @@ usage() {
   restart         применить изменения .env и перезапустить
   doctor          проверить звук, микрофон, ключ, Hermes и память
   test-audio      проиграть ноты, записать и воспроизвести голос
+  test-leds       зажечь светодиоды по очереди
   say "текст"     произнести текст
   ask "вопрос"    спросить без микрофона: ответ на экране и голосом
+  dashboard       открыть панель Hermes, пока команда не остановлена
   hermes ...      выполнить команду Hermes, например: ./pibox hermes config
   update          скачать новую версию pi-box и установить
   uninstall       удалить сервисы и настройки звука
@@ -24,7 +26,7 @@ TEXT
 
 voice() { (cd "$ROOT" && "$VENV/bin/python" -m pibox_voice "$@"); }
 
-# The sound card accepts one program at a time, so pause the service meanwhile.
+# The sound card and GPIO accept one program at a time, so pause the service meanwhile.
 with_free_audio() {
     if systemctl is-active --quiet pibox.service 2>/dev/null; then
         sudo systemctl stop pibox.service
@@ -41,6 +43,31 @@ memory() {
         case "$used" in '' | *[!0-9]*) used="нет данных" ;; *) used="$((used / 1048576)) МБ" ;; esac
         printf '  %s: %s\n' "$unit" "$used"
     done
+}
+
+# The web interface is prebuilt (deploy/build-dashboard.sh): building it takes over 1 GB of RAM.
+# It runs only on demand and listens only on this machine: its pages give full control of the agent.
+# Hermes lets a browser in through a one-use link, so the tunnel has to be open before it is printed.
+dashboard() {
+    local archive="$ROOT/deploy/hermes-dashboard.tar.gz" port=9119 target address
+    [ -x "$HERMES" ] || die "Hermes не установлен. Запустите ./install.sh"
+    target="$STATE_DIR/dashboard-$(sha256sum "$archive" | cut -c1-12)"
+    if [ ! -f "$target/index.html" ]; then
+        rm -rf "${STATE_DIR:?}"/dashboard-*
+        mkdir -p "$target.part"
+        tar -xzf "$archive" -C "$target.part"
+        mv "$target.part" "$target"
+    fi
+    address="$(hostname -I 2>/dev/null | awk '{ print $1 }')"
+    step "Панель Hermes"
+    info "Откройте на своём компьютере ещё одно окно терминала, выполните и не закрывайте:"
+    info "  ssh -N -L $port:127.0.0.1:$port $(id -un)@${address:-$(hostname)}"
+    if [ -t 0 ]; then read -rp "  Когда туннель открыт, нажмите Enter: "; fi
+    info "Запускаю, это займёт до минуты. Затем откройте в браузере ссылку .../webapp/launch#ticket=..."
+    info "Она одноразовая и живёт минуту. Новая ссылка: ./pibox dashboard в другом окне. Остановить: Ctrl+C"
+    cd "$WORKSPACE"
+    HERMES_DISABLE_LAZY_INSTALLS=1 MALLOC_ARENA_MAX=2 HERMES_WEB_DIST="$target" \
+        exec "$HERMES" dashboard --host 127.0.0.1 --port "$port" --no-open
 }
 
 [ $# -gt 0 ] || { usage; exit 2; }
@@ -65,8 +92,8 @@ case "$command" in
         esac
         ;;
     restart)
-        load_settings
         check_settings
+        load_settings
         configure_hermes
         sudo systemctl restart "${UNITS[@]}"
         info "Перезапущено"
@@ -80,11 +107,12 @@ case "$command" in
         memory
         exit "$code"
         ;;
-    test-audio) with_free_audio test-audio ;;
+    test-audio | test-leds) with_free_audio "$command" ;;
     say | ask)
         [ $# -eq 1 ] || die "нужен текст в кавычках: ./pibox $command \"текст\""
         with_free_audio "$command" "$1"
         ;;
+    dashboard) dashboard ;;
     hermes) "$HERMES" "$@" ;;
     update)
         git -C "$ROOT" pull --ff-only || die "не удалось обновить: есть локальные правки или нет сети"

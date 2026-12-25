@@ -6,6 +6,7 @@ from dataclasses import dataclass, field, fields
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+SOUND_GPIO = (16, 18, 19, 20, 21)  # amplifier switch and I2S, claimed by the kernel driver
 
 
 class ConfigError(Exception):
@@ -52,6 +53,11 @@ def number(kind, low, high):
     return check
 
 
+def openrouter_model(name: str) -> str:
+    """OpenRouter names models vendor/model; a bare name is an OpenAI one."""
+    return name if "/" in name else f"openai/{name}"
+
+
 def setting(env: str, default, check=str, secret: bool = False):
     return field(default=default, repr=not secret, metadata={"env": env, "check": check})
 
@@ -60,10 +66,17 @@ def setting(env: str, default, check=str, secret: bool = False):
 class Config:
     openai_api_key: str = setting("OPENAI_API_KEY", "", secret=True)
     openai_base_url: str = setting("OPENAI_BASE_URL", "https://api.openai.com/v1")
+    openrouter_api_key: str = setting("OPENROUTER_API_KEY", "", secret=True)
+    openrouter_base_url: str = setting("OPENROUTER_BASE_URL", "https://openrouter.ai/api/v1")
+    llm_provider: str = setting("LLM_PROVIDER", "openai", choice("openai", "openrouter"))
+    llm_model: str = setting("LLM_MODEL", "gpt-6-luna")
+    stt_provider: str = setting("STT_PROVIDER", "openai", choice("openai", "openrouter"))
     stt_model: str = setting("STT_MODEL", "gpt-transcribe")
-    tts_engine: str = setting("TTS_ENGINE", "openai", choice("openai", "piper"))
+    tts_engine: str = setting("TTS_ENGINE", "openai", choice("openai", "openrouter", "piper"))
     tts_model: str = setting("TTS_MODEL", "gpt-realtime-2.1-mini")
     tts_voice: str = setting("TTS_VOICE", "marin")
+    openrouter_tts_model: str = setting("OPENROUTER_TTS_MODEL", "google/gemini-3.8-flash-lite-tts")
+    openrouter_tts_voice: str = setting("OPENROUTER_TTS_VOICE", "Kore")
     piper_model: str = setting("PIPER_MODEL", "models/ru_RU-dmitri-medium.onnx")
     agent_name: str = setting("AGENT_NAME", "Джарвис")
     wake_engine: str = setting("WAKE_ENGINE", "micro", choice("micro", "vosk"))
@@ -77,6 +90,8 @@ class Config:
     mic_gain_db: float = setting("MIC_GAIN_DB", 18.0, number(float, -20, 60))
     volume: int = setting("VOLUME", 70, number(int, 0, 100))
     button_gpio: int = setting("BUTTON_GPIO", 17, number(int, -1, 27))
+    led_listen_gpio: int = setting("LED_LISTEN_GPIO", 23, number(int, -1, 27))
+    led_think_gpio: int = setting("LED_THINK_GPIO", 24, number(int, -1, 27))
     audio_device: str = setting("AUDIO_DEVICE", "")
     hermes_url: str = setting("HERMES_URL", "http://127.0.0.1:8642")
     hermes_key: str = setting("HERMES_API_KEY", "", secret=True)
@@ -87,6 +102,29 @@ class Config:
     max_record_seconds: float = 30.0
     waiting_tone_seconds: float = 4.0
     tail_seconds: float = 0.15
+
+    def check(self) -> None:
+        """Raise ConfigError for settings that are valid alone but not together."""
+        choices = {"LLM_PROVIDER": self.llm_provider, "STT_PROVIDER": self.stt_provider, "TTS_ENGINE": self.tts_engine}
+        for name, key, provider in (("OPENAI_API_KEY", self.openai_api_key, "openai"),
+                                    ("OPENROUTER_API_KEY", self.openrouter_api_key, "openrouter")):
+            needed_by = [f"{setting}={value}" for setting, value in choices.items() if value == provider]
+            if needed_by and not key:
+                raise ConfigError(f"В .env не заполнен {name}, он нужен для {', '.join(needed_by)}")
+            if any(char.isspace() for char in key):
+                raise ConfigError(f"В {name} есть пробелы. Проверьте .env")
+        taken = dict.fromkeys(SOUND_GPIO, "звуком")
+        for name, gpio in (("BUTTON_GPIO", self.button_gpio), ("LED_LISTEN_GPIO", self.led_listen_gpio),
+                           ("LED_THINK_GPIO", self.led_think_gpio)):
+            if gpio >= 0 and gpio in taken:
+                raise ConfigError(f"{name}={gpio}: этот GPIO уже занят ({taken[gpio]}). Выберите другой в .env")
+            taken[gpio] = name
+
+    def speech_to_text(self) -> tuple[str, str, str]:
+        """Base URL, key and model for transcription."""
+        if self.stt_provider == "openrouter":
+            return self.openrouter_base_url, self.openrouter_api_key, openrouter_model(self.stt_model)
+        return self.openai_base_url, self.openai_api_key, self.stt_model
 
     def path(self, value: str) -> Path:
         path = Path(value).expanduser()

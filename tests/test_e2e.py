@@ -20,7 +20,9 @@ from pibox_voice import stt, tts, wake
 from pibox_voice.assistant import Assistant, State
 from pibox_voice.audio import Microphone, Speaker
 from pibox_voice.config import Config
+from pibox_voice.errors import VoiceError
 from pibox_voice.hermes import HermesClient
+from pibox_voice.leds import Leds
 
 HERE = Path(__file__).parent
 
@@ -52,11 +54,13 @@ class Bench:
             runners.append(runner)
             urls.append(f"http://127.0.0.1:{site._server.sockets[0].getsockname()[1]}")
         config = Config(**{"openai_api_key": fake_openai.KEY, "openai_base_url": urls[0] + "/v1",
+                           "openrouter_base_url": urls[0] + "/openrouter",
                            "hermes_url": urls[1], "hermes_key": fake_hermes.KEY, "volume": 100,
                            "piper_model": "missing.onnx", "followup_seconds": 0, **settings})
         async with aiohttp.ClientSession() as http:
-            self.box = Assistant(config, wake.create(config), stt.OpenAITranscriber(config, http),
-                                 HermesClient(config, http), tts.create(config, http), Speaker("fake", config.volume))
+            self.box = Assistant(config, wake.create(config), stt.CloudTranscriber(config, http),
+                                 HermesClient(config, http), tts.create(config, http), Speaker("fake", config.volume),
+                                 Leds(-1, -1))
             microphone = asyncio.create_task(
                 Microphone("fake", config.mic_channel, config.mic_gain_db).run(self.box.on_frame))
             try:
@@ -117,6 +121,41 @@ def test_wake_word_to_spoken_answer(bench):
     assert bench.openai.spoken == ["Здравствуйте!", "Это поддельный ответ.", "Он состоит из трёх предложений."]
     assert bench.openai.sessions[0]["audio"]["output"]["voice"] == "marin"
     assert max(bench.loud_seconds()) == pytest.approx(1.8, abs=0.15)  # three sentences of 0.6 s
+
+
+OPENROUTER = {"openai_api_key": "", "openrouter_api_key": fake_openai.ROUTER_KEY, "llm_provider": "openrouter",
+              "stt_provider": "openrouter", "tts_engine": "openrouter"}
+
+
+@pytest.mark.parametrize("rate", [None, 44100])
+def test_speech_through_openrouter_only(bench, rate):
+    bench.openai.speech_rate = rate
+
+    async def scenario():
+        async with bench.running(**OPENROUTER):
+            await ask(bench, State.SPEAKING)
+            await bench.state(State.IDLE)
+    asyncio.run(scenario())
+    form = bench.openai.forms[0]
+    assert form["model"] == "openai/gpt-transcribe" and form["language"] == "ru" and "languages[]" not in form
+    assert [request["input"] for request in bench.openai.speech] == [
+        "Здравствуйте!", "Это поддельный ответ.", "Он состоит из трёх предложений."]
+    assert bench.openai.speech[0]["voice"] == "Kore" and bench.openai.speech[0]["response_format"] == "pcm"
+    assert max(bench.loud_seconds()) == pytest.approx(1.8, abs=0.15)
+    assert not bench.openai.spoken
+
+
+@pytest.mark.parametrize("status, phrase", [(401, "bad_key"), (402, "quota"), (429, "quota"), (500, "error")])
+def test_openrouter_speech_errors(bench, status, phrase):
+    bench.openai.speech_status = status
+
+    async def scenario():
+        async with bench.running(**OPENROUTER) as box:
+            with pytest.raises(VoiceError) as caught:
+                async for _ in box._tts.synthesize("Привет"):
+                    pass
+            assert caught.value.phrase == phrase
+    asyncio.run(scenario())
 
 
 def test_ordinary_speech_does_not_wake(bench):

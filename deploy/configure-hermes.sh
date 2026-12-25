@@ -4,7 +4,7 @@
 #
 # Input (environment): HERMES, HERMES_HOME, STATE_DIR, WORKSPACE, LLM_MODEL,
 # LLM_REASONING, BROWSER_ENGINE, LIGHTPANDA, OPENAI_API_KEY, OPENAI_BASE_URL,
-# HERMES_API_KEY, SEARCH_PROVIDER, SEARCH_API_KEY.
+# OPENROUTER_API_KEY, OPENROUTER_BASE_URL, LLM_PROVIDER, HERMES_API_KEY, SEARCH_PROVIDER, SEARCH_API_KEY.
 set -euo pipefail
 
 config="$HERMES_HOME/config.yaml"
@@ -23,11 +23,23 @@ set_secret() {
 }
 touch "$env_file"
 chmod 600 "$env_file"
-set_secret OPENAI_API_KEY "$OPENAI_API_KEY"
-if [ "$OPENAI_BASE_URL" != "https://api.openai.com/v1" ]; then
-    set_secret OPENAI_BASE_URL "$OPENAI_BASE_URL"
-else
+# Hermes gets only the key of the provider it thinks with.
+custom_url() { if [ "$1" != "$2" ]; then printf '%s' "$1"; fi; }
+if [ "$LLM_PROVIDER" = openrouter ]; then
+    provider=openrouter
+    set_secret OPENAI_API_KEY ""
     set_secret OPENAI_BASE_URL ""
+    set_secret OPENROUTER_API_KEY "$OPENROUTER_API_KEY"
+    set_secret OPENROUTER_BASE_URL "$(custom_url "$OPENROUTER_BASE_URL" https://openrouter.ai/api/v1)"
+else
+    provider=openai-api
+    set_secret OPENAI_API_KEY "$OPENAI_API_KEY"
+    set_secret OPENAI_BASE_URL "$(custom_url "$OPENAI_BASE_URL" https://api.openai.com/v1)"
+    # Remove the OpenRouter key we wrote earlier, but not one the owner added by hand.
+    if [ -n "$OPENROUTER_API_KEY" ] && grep -qxF "OPENROUTER_API_KEY=$OPENROUTER_API_KEY" "$env_file"; then
+        set_secret OPENROUTER_API_KEY ""
+        set_secret OPENROUTER_BASE_URL ""
+    fi
 fi
 set_secret API_SERVER_ENABLED true
 set_secret API_SERVER_HOST 127.0.0.1
@@ -41,7 +53,7 @@ fi
 
 # --- settings that always follow .env, and the safety policy ---
 settings=(
-    model.provider openai-api
+    model.provider "$provider"
     model.default "$LLM_MODEL"
     agent.reasoning_effort "$LLM_REASONING"
     # Nobody can review a command by voice. "smart" would let a model approve it,

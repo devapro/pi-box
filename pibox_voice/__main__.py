@@ -1,4 +1,4 @@
-"""Entry point: python -m pibox_voice {run,say,ask,test-audio,doctor}. Texts for the user are in Russian."""
+"""Entry point: python -m pibox_voice {run,say,ask,test-audio,test-leds,doctor}. Texts for the user are in Russian."""
 from __future__ import annotations
 
 import argparse
@@ -13,10 +13,10 @@ import uuid
 import aiohttp
 import numpy as np
 
-from . import button, stt, tts, wake
+from . import button, leds, stt, tts, wake
 from .assistant import RATE, Assistant, prefetch
 from .audio import FRAME_MS, MIC_RATE, Microphone, Speaker, find_device, tone
-from .config import Config, ConfigError, load
+from .config import Config, ConfigError, load, openrouter_model
 from .errors import CONNECTION_ERRORS, VoiceError
 from .hermes import HermesClient
 from .text import SentenceSplitter
@@ -28,9 +28,10 @@ async def run(config: Config) -> int:
     device = find_device(config.audio_device)
     speaker = Speaker(device, config.volume)
     detector = wake.create(config)
+    lamps = leds.Leds(config.led_listen_gpio, config.led_think_gpio)
     async with aiohttp.ClientSession() as http:
-        assistant = Assistant(config, detector, stt.OpenAITranscriber(config, http), HermesClient(config, http),
-                              tts.create(config, http), speaker)
+        assistant = Assistant(config, detector, stt.CloudTranscriber(config, http), HermesClient(config, http),
+                              tts.create(config, http), speaker, lamps)
         button.watch(config.button_gpio, assistant.on_button)
         stop = asyncio.Event()
         for number in (signal.SIGTERM, signal.SIGINT):
@@ -41,6 +42,7 @@ async def run(config: Config) -> int:
         log.info("ready: device %s, wake word %r, speech engine %s", device, detector.phrase, config.tts_engine)
         await asyncio.wait([microphone, stopping], return_when=asyncio.FIRST_COMPLETED)
         await assistant.close()
+        lamps.close()
         if microphone.done():
             microphone.result()  # raises: systemd restarts the service
         microphone.cancel()
@@ -126,6 +128,61 @@ async def test_audio(config: Config) -> int:
     return 0
 
 
+async def test_leds(config: Config) -> int:
+    lamps = leds.Leds(config.led_listen_gpio, config.led_think_gpio)
+    if not lamps.ready:
+        print("✗ Светодиоды выключены в .env или GPIO недоступен (подробности выше).")
+        return 1
+    for name, title, gpio in ((leds.LISTEN, "слушает", config.led_listen_gpio),
+                              (leds.THINK, "готовит ответ", config.led_think_gpio)):
+        if gpio >= 0:
+            print(f"Горит «{title}», GPIO{gpio}")
+            lamps.show(name)
+            await asyncio.sleep(3)
+    lamps.close()
+    print("Не загорелся: переверните светодиод и проверьте резистор и землю.")
+    return 0
+
+
+async def check_cloud(config: Config, http: aiohttp.ClientSession, report) -> None:
+    """Keys and models of every provider in use. Costs nothing."""
+    openai, openrouter = [], []
+    (openrouter if config.stt_provider == "openrouter" else openai).append(config.speech_to_text()[2])
+    if config.llm_provider == "openrouter":
+        openrouter.append(openrouter_model(config.llm_model))
+    else:
+        openai.append(config.llm_model)
+    if config.tts_engine != "piper":
+        (openrouter if config.tts_engine == "openrouter" else openai).append(
+            config.openrouter_tts_model if config.tts_engine == "openrouter" else config.tts_model)
+
+    async def status(url: str, key: str) -> int:
+        async with http.get(url, headers={"Authorization": f"Bearer {key}"},
+                            timeout=aiohttp.ClientTimeout(total=15)) as response:
+            return response.status
+
+    try:
+        for model in dict.fromkeys(openai):
+            code = await status(f"{config.openai_base_url}/models/{model}", config.openai_api_key)
+            reason = {401: "ключ OPENAI_API_KEY не принят", 404: "модель недоступна для этого ключа",
+                      403: "у ключа нет прав"}.get(code, f"HTTP {code}")
+            report(code == 200, f"OpenAI: {model} доступна", f"OpenAI, {model}: {reason}")
+    except CONNECTION_ERRORS as exc:
+        report(False, "", f"нет связи с OpenAI: {exc!r}")
+    if not openrouter:
+        return
+    try:
+        code = await status(f"{config.openrouter_base_url}/key", config.openrouter_api_key)
+        report(code == 200, "OpenRouter: ключ принят",
+               "OpenRouter: " + ("ключ OPENROUTER_API_KEY не принят" if code == 401 else f"HTTP {code}"))
+        for model in dict.fromkeys(openrouter):
+            code = await status(f"{config.openrouter_base_url}/models/{model}/endpoints", config.openrouter_api_key)
+            report(code == 200, f"OpenRouter: {model} есть в каталоге",
+                   f"OpenRouter, {model}: " + ("нет такой модели" if code == 404 else f"HTTP {code}"))
+    except CONNECTION_ERRORS as exc:
+        report(False, "", f"нет связи с OpenRouter: {exc!r}")
+
+
 async def doctor(config: Config, with_audio: bool) -> int:
     failures = 0
 
@@ -148,16 +205,7 @@ async def doctor(config: Config, with_audio: bool) -> int:
           + ("установлен" if config.piper_installed else "не установлен"))
 
     async with aiohttp.ClientSession() as http:
-        for model in {config.stt_model, config.tts_model}:
-            try:
-                async with http.get(f"{config.openai_base_url}/models/{model}",
-                                    headers={"Authorization": f"Bearer {config.openai_api_key}"},
-                                    timeout=aiohttp.ClientTimeout(total=15)) as response:
-                    reason = {401: "ключ OPENAI_API_KEY не принят", 404: "модель недоступна для этого ключа",
-                              403: "у ключа нет прав"}.get(response.status, f"HTTP {response.status}")
-                    report(response.status == 200, f"OpenAI: {model} доступна", f"OpenAI, {model}: {reason}")
-            except CONNECTION_ERRORS as exc:
-                report(False, "", f"нет связи с OpenAI: {exc!r}")
+        await check_cloud(config, http, report)
         try:
             features = (await HermesClient(config, http).health()).get("features", {})
             report(bool(features.get("run_submission") and features.get("run_stop")),
@@ -174,14 +222,14 @@ def main() -> int:
     commands.add_parser("say").add_argument("text")
     commands.add_parser("ask").add_argument("text")
     commands.add_parser("test-audio")
+    commands.add_parser("test-leds")
     commands.add_parser("doctor").add_argument("--no-audio", action="store_true")
     args = parser.parse_args()
     logging.basicConfig(level=logging.INFO if args.command == "run" else logging.WARNING,
                         format="%(levelname)s %(name)s: %(message)s")
     try:
         config = load()
-        if not config.openai_api_key:
-            raise ConfigError("В .env не заполнен OPENAI_API_KEY")
+        config.check()
         match args.command:
             case "run":
                 return asyncio.run(run(config))
@@ -191,6 +239,8 @@ def main() -> int:
                 return asyncio.run(ask(config, args.text))
             case "test-audio":
                 return asyncio.run(test_audio(config))
+            case "test-leds":
+                return asyncio.run(test_leds(config))
             case "doctor":
                 return asyncio.run(doctor(config, not args.no_audio))
     except (ConfigError, VoiceError) as exc:

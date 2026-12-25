@@ -265,8 +265,8 @@ finish() {
 
 check_system
 install_packages
-load_settings
 check_settings
+load_settings
 install_voice
 install_hermes
 install_browser

@@ -1,4 +1,4 @@
-"""Speech to text with OpenAI /v1/audio/transcriptions."""
+"""Speech to text with /v1/audio/transcriptions of OpenAI or OpenRouter."""
 from __future__ import annotations
 
 import io
@@ -21,22 +21,23 @@ def to_wav(pcm: bytes, rate: int = MIC_RATE) -> bytes:
     return buffer.getvalue()
 
 
-class OpenAITranscriber:
+class CloudTranscriber:
     def __init__(self, config: Config, http: aiohttp.ClientSession) -> None:
         self._config, self._http = config, http
 
     async def transcribe(self, pcm: bytes) -> str:
+        base_url, key, model = self._config.speech_to_text()
         form = aiohttp.FormData()
         form.add_field("file", to_wav(pcm), filename="speech.wav", content_type="audio/wav")
-        form.add_field("model", self._config.stt_model)
+        form.add_field("model", model)
         form.add_field("prompt", f"Вопрос голосовому помощнику по имени {self._config.agent_name}.")
-        # gpt-transcribe takes a list; older models take the singular field.
-        field = "languages[]" if self._config.stt_model.startswith("gpt-transcribe") else "language"
+        # gpt-transcribe at OpenAI takes a list; older models and OpenRouter take the singular field.
+        field = "languages[]" if model.startswith("gpt-transcribe") else "language"
         form.add_field(field, "ru")
         try:
             async with self._http.post(
-                    f"{self._config.openai_base_url}/audio/transcriptions", data=form,
-                    headers={"Authorization": f"Bearer {self._config.openai_api_key}"},
+                    f"{base_url}/audio/transcriptions", data=form,
+                    headers={"Authorization": f"Bearer {key}"},
                     timeout=aiohttp.ClientTimeout(total=30, sock_connect=8)) as response:
                 if response.status != 200:
                     raise openai_error(response.status, (await response.text())[:300])

@@ -51,3 +51,32 @@ def test_secrets_are_not_in_repr(tmp_path):
 def test_example_file_is_valid_and_lists_defaults():
     config = load(ROOT / ".env.example", {})
     assert config == load(ROOT / "missing", {})
+
+
+@pytest.mark.parametrize("settings, missing", [
+    ("", "OPENAI_API_KEY"),
+    ("OPENAI_API_KEY=a\nLLM_PROVIDER=openrouter", "OPENROUTER_API_KEY"),
+    ("OPENROUTER_API_KEY=a\nLLM_PROVIDER=openrouter\nSTT_PROVIDER=openrouter", "OPENAI_API_KEY.*TTS_ENGINE"),
+])
+def test_missing_key_is_named(tmp_path, settings, missing):
+    with pytest.raises(ConfigError, match=missing):
+        load(write(tmp_path, settings), {}).check()
+
+
+def test_one_openrouter_key_is_enough(tmp_path):
+    config = load(write(tmp_path, "OPENROUTER_API_KEY=a\nLLM_PROVIDER=openrouter\nSTT_PROVIDER=openrouter\n"
+                                  "TTS_ENGINE=openrouter"), {})
+    config.check()
+    assert config.speech_to_text() == ("https://openrouter.ai/api/v1", "a", "openai/gpt-transcribe")
+
+
+@pytest.mark.parametrize("line, ok", [("LED_LISTEN_GPIO=18", False), ("LED_LISTEN_GPIO=17", False),
+                                      ("LED_THINK_GPIO=23", False), ("BUTTON_GPIO=20", False),
+                                      ("LED_LISTEN_GPIO=-1\nLED_THINK_GPIO=-1\nBUTTON_GPIO=-1", True)])
+def test_gpio_conflicts(tmp_path, line, ok):
+    config = load(write(tmp_path, "OPENAI_API_KEY=a\n" + line), {})
+    if ok:
+        config.check()
+    else:
+        with pytest.raises(ConfigError, match="GPIO"):
+            config.check()

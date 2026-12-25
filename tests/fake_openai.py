@@ -1,4 +1,4 @@
-"""A local stand-in for the OpenAI endpoints pi-box and Hermes use.
+"""A local stand-in for the OpenAI and OpenRouter endpoints pi-box and Hermes use.
 
 It follows the documented wire format, but it is not OpenAI: passing tests prove
 that our side speaks the protocol, not that the real service accepts it.
@@ -16,6 +16,7 @@ import numpy as np
 from aiohttp import web
 
 KEY = "sk-test"
+ROUTER_KEY = "sk-or-test"
 
 
 class FakeOpenAI:
@@ -28,6 +29,9 @@ class FakeOpenAI:
         self.sessions: list[dict] = []
         self.audio_seconds = 0.6
         self.fail_speech = False
+        self.speech: list[dict] = []
+        self.speech_status = 200
+        self.speech_rate: int | None = None
         self.llm_requests: list[dict] = []
         self.llm_cancelled = 0
 
@@ -38,12 +42,18 @@ class FakeOpenAI:
         app.router.add_post("/v1/responses", self.responses)
         app.router.add_get("/v1/models/{model}", self.model)
         app.router.add_get("/v1/models", self.models)
+        app.router.add_post("/openrouter/audio/transcriptions", self.transcriptions)
+        app.router.add_post("/openrouter/audio/speech", self.speak)
+        app.router.add_post("/openrouter/chat/completions", self.chat)
+        app.router.add_get("/openrouter/key", self.router_key)
+        app.router.add_get("/openrouter/models/{model:.+}/endpoints", self.model)
         app.router.add_get("/last_tools", self.last_tools)
         return app
 
     @staticmethod
     def _authorized(request: web.Request) -> bool:
-        return request.headers.get("Authorization") == f"Bearer {KEY}"
+        key = ROUTER_KEY if request.path.startswith("/openrouter/") else KEY
+        return request.headers.get("Authorization") == f"Bearer {key}"
 
     @staticmethod
     def _error(status: int, code: str) -> web.Response:
@@ -59,10 +69,10 @@ class FakeOpenAI:
         return web.json_response({"object": "list", "data": [{"id": "gpt-6-luna", "object": "model"}]})
 
     async def last_tools(self, request: web.Request) -> web.Response:
-        """What Hermes offered to the model in the latest request."""
-        body = self.llm_requests[-1]
+        """What Hermes offered to the model in the latest request, side tasks without tools excluded."""
+        body = next((b for b in reversed(self.llm_requests) if b.get("tools")), self.llm_requests[-1])
         return web.json_response({"model": body["model"], "reasoning": body.get("reasoning"),
-                                  "tools": [tool.get("name") for tool in body.get("tools", [])]})
+                                  "tools": [tool.get("name") or tool["function"]["name"] for tool in body.get("tools", [])]})
 
     async def transcriptions(self, request: web.Request) -> web.Response:
         if not self._authorized(request):
@@ -73,6 +83,49 @@ class FakeOpenAI:
         form["file"] = form["file"].file.read()
         self.forms.append(form)
         return web.json_response({"text": self.transcript, "languages": [{"code": "ru"}]})
+
+    async def router_key(self, request: web.Request) -> web.Response:
+        if not self._authorized(request):
+            return self._error(401, "User not found.")
+        return web.json_response({"data": {"label": "test"}})
+
+    async def speak(self, request: web.Request) -> web.StreamResponse:
+        if not self._authorized(request):
+            return self._error(401, "User not found.")
+        if self.speech_status != 200:
+            return self._error(self.speech_status, "failed")
+        self.speech.append(await request.json())
+        rate = self.speech_rate or 24000
+        kind = "audio/pcm" + (f";rate={self.speech_rate}" if self.speech_rate else "")
+        response = web.StreamResponse(headers={"Content-Type": kind})
+        await response.prepare(request)
+        pcm = (np.sin(np.arange(int(rate * self.audio_seconds)) * 2 * np.pi * 440 / rate) * 8000).astype("<i2").tobytes()
+        for start in range(0, len(pcm), 4001):  # odd on purpose: samples are split between chunks
+            await response.write(pcm[start:start + 4001])
+        return response
+
+    async def chat(self, request: web.Request) -> web.StreamResponse:
+        """The LLM of OpenRouter: one fixed answer."""
+        body = await request.json()
+        self.llm_requests.append(body)
+        if not self._authorized(request):
+            return self._error(401, "User not found.")
+        text = "Здравствуйте! Это ответ через OpenRouter."
+        base = {"id": "gen-1", "created": 1, "model": body["model"]}
+        usage = {"prompt_tokens": 10, "completion_tokens": 5, "total_tokens": 15}
+        if not body.get("stream"):
+            return web.json_response({**base, "object": "chat.completion", "usage": usage, "choices": [
+                {"index": 0, "finish_reason": "stop", "message": {"role": "assistant", "content": text}}]})
+        response = web.StreamResponse(headers={"Content-Type": "text/event-stream"})
+        await response.prepare(request)
+        steps = [({"role": "assistant", "content": text[i:i + 10]}, None) for i in range(0, len(text), 10)]
+        for delta, reason in [*steps, ({}, "stop")]:
+            chunk = {**base, "object": "chat.completion.chunk",
+                     "choices": [{"index": 0, "delta": delta, "finish_reason": reason}]}
+            await response.write(f"data: {json.dumps(chunk, ensure_ascii=False)}\n\n".encode())
+        await response.write(f"data: {json.dumps({**base, 'object': 'chat.completion.chunk', 'choices': [], 'usage': usage})}\n\n".encode())
+        await response.write(b"data: [DONE]\n\n")
+        return response
 
     async def realtime(self, request: web.Request) -> web.StreamResponse:
         if not self._authorized(request):

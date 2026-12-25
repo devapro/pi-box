@@ -1,6 +1,8 @@
 """Failures the user hears about. `phrase` is the name of a recorded file in assets/."""
 from __future__ import annotations
 
+import re
+
 import aiohttp
 
 
@@ -28,10 +30,12 @@ CONNECTION_ERRORS = (aiohttp.ClientConnectionError, aiohttp.ClientPayloadError, 
 
 
 def openai_error(status: int | None, detail: str) -> VoiceError:
-    """Map an OpenAI HTTP status or error code to an audible failure."""
+    """Map an OpenAI or OpenRouter HTTP status or error code to an audible failure."""
     text = detail.lower()
+    if status is None and (match := re.match(r"http (\d{3})\b", text)):  # how Hermes reports the provider's answer
+        status = int(match[1])
     if status == 401 or "invalid_api_key" in text or "incorrect api key" in text:
         return KeyRejected(detail)
-    if status == 429 or "insufficient_quota" in text or "rate_limit" in text:
+    if status in (402, 429) or "insufficient_quota" in text or "insufficient credits" in text or "rate_limit" in text:
         return QuotaExceeded(detail)
-    return VoiceError(f"OpenAI {status or ''}: {detail}")
+    return VoiceError(f"cloud {status or ''}: {detail}")

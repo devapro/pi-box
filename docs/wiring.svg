@@ -1,6 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1420 990" width="1420" height="990" font-family="DejaVu Sans, Verdana, Arial, sans-serif">
-<rect x="0" y="0" width="1420" height="990" rx="0" fill="#fff" stroke="none" stroke-width="2"/>
-<text x="30" y="42" font-size="25" text-anchor="start" fill="#212529" font-weight="700">pi-box: подключение микрофона, усилителя и кнопки</text>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1420 1240" width="1420" height="1240" font-family="DejaVu Sans, Verdana, Arial, sans-serif">
+<rect x="0" y="0" width="1420" height="1240" rx="0" fill="#fff" stroke="none" stroke-width="2"/>
+<text x="30" y="42" font-size="25" text-anchor="start" fill="#212529" font-weight="700">pi-box: подключение микрофона, усилителя, кнопки и светодиодов</text>
 <rect x="285" y="115" width="222" height="725" rx="12" fill="#ebfbee" stroke="#8ce99a" stroke-width="2"/>
 <text x="300" y="500" font-size="15" text-anchor="start" fill="#2b8a3e" font-weight="700">Raspberry Pi 4</text>
 <path d="M300 152 L262 152 L262 90 L1010 90" fill="none" stroke="#fff" stroke-width="10" stroke-linejoin="round"/>
@@ -64,11 +64,17 @@
 <text x="576.0" y="362" font-size="16" text-anchor="middle" fill="#fff" font-weight="700">14 · GND</text>
 <path d="M640 356H640" stroke="#343a40" stroke-width="4"/>
 <circle cx="452" cy="390" r="11" fill="#868e96" stroke="none" stroke-width="3"/>
-<circle cx="484" cy="390" r="11" fill="#868e96" stroke="none" stroke-width="3"/>
+<circle cx="484" cy="390" r="11" fill="#5c940d" stroke="#ffd43b" stroke-width="3"/>
+<rect x="512" y="376" width="128" height="28" rx="6" fill="#5c940d" stroke="none" stroke-width="2"/>
+<text x="576.0" y="396" font-size="16" text-anchor="middle" fill="#fff" font-weight="700">16 · GPIO23</text>
 <circle cx="452" cy="424" r="11" fill="#868e96" stroke="none" stroke-width="3"/>
-<circle cx="484" cy="424" r="11" fill="#868e96" stroke="none" stroke-width="3"/>
+<circle cx="484" cy="424" r="11" fill="#e67700" stroke="#ffd43b" stroke-width="3"/>
+<rect x="512" y="410" width="128" height="28" rx="6" fill="#e67700" stroke="none" stroke-width="2"/>
+<text x="576.0" y="430" font-size="16" text-anchor="middle" fill="#fff" font-weight="700">18 · GPIO24</text>
 <circle cx="452" cy="458" r="11" fill="#868e96" stroke="none" stroke-width="3"/>
-<circle cx="484" cy="458" r="11" fill="#868e96" stroke="none" stroke-width="3"/>
+<circle cx="484" cy="458" r="11" fill="#343a40" stroke="#ffd43b" stroke-width="3"/>
+<rect x="512" y="444" width="128" height="28" rx="6" fill="#343a40" stroke="none" stroke-width="2"/>
+<text x="576.0" y="464" font-size="16" text-anchor="middle" fill="#fff" font-weight="700">20 · GND</text>
 <circle cx="452" cy="492" r="11" fill="#868e96" stroke="none" stroke-width="3"/>
 <circle cx="484" cy="492" r="11" fill="#868e96" stroke="none" stroke-width="3"/>
 <circle cx="452" cy="526" r="11" fill="#868e96" stroke="none" stroke-width="3"/>
@@ -151,7 +157,36 @@
 <path d="M1359 545 L1395 515 V685 L1359 655Z" fill="#dee2e6" stroke="#495057" stroke-width="2"/>
 <text x="1405" y="715" font-size="16" text-anchor="end" fill="#212529" font-weight="700">Динамик</text>
 <text x="1405" y="735" font-size="14" text-anchor="end" fill="#212529" font-weight="400">4–8 Ом</text>
-<text x="30" y="925" font-size="16" text-anchor="start" fill="#212529" font-weight="400">● Точка – провода соединены. Пересечение без точки – не соединены.</text>
-<text x="30" y="952" font-size="16" text-anchor="start" fill="#212529" font-weight="400">GPIO18 и GPIO19 идут сразу к обоим модулям. SD у микрофона и SD у усилителя – разные сигналы.</text>
-<text x="30" y="979" font-size="16" text-anchor="start" fill="#212529" font-weight="400">Порядок выводов на вашем модуле может отличаться: смотрите на подписи на плате.</text>
+<rect x="30" y="905" width="1360" height="225" rx="12" fill="#fff9db" stroke="#ffd43b" stroke-width="2"/>
+<text x="50" y="938" font-size="20" text-anchor="start" fill="#212529" font-weight="700">Светодиоды (по желанию)</text>
+<rect x="50" y="961" width="128" height="28" rx="6" fill="#5c940d" stroke="none" stroke-width="2"/>
+<text x="114" y="981" font-size="16" text-anchor="middle" fill="#fff" font-weight="700">16 · GPIO23</text>
+<path d="M178 975H330" stroke="#5c940d" stroke-width="4"/>
+<rect x="330" y="962" width="110" height="26" rx="5" fill="#f1e3c6" stroke="#a0522d" stroke-width="2"/>
+<text x="385" y="981" font-size="15" text-anchor="middle" fill="#212529" font-weight="400">330 Ом</text>
+<path d="M440 975H600" stroke="#5c940d" stroke-width="4"/>
+<text x="520" y="967" font-size="13" text-anchor="middle" fill="#495057" font-weight="400">длинная ножка</text>
+<path d="M600 958 L632 975 L600 992Z" fill="#82c91e" stroke="#495057" stroke-width="2"/><path d="M633 958V992" stroke="#495057" stroke-width="4"/>
+<path d="M635 975H820" stroke="#343a40" stroke-width="4"/>
+<text x="727" y="967" font-size="13" text-anchor="middle" fill="#495057" font-weight="400">короткая ножка</text>
+<text x="850" y="981" font-size="18" text-anchor="start" fill="#212529" font-weight="700">«слушает»</text>
+<rect x="50" y="1026" width="128" height="28" rx="6" fill="#e67700" stroke="none" stroke-width="2"/>
+<text x="114" y="1046" font-size="16" text-anchor="middle" fill="#fff" font-weight="700">18 · GPIO24</text>
+<path d="M178 1040H330" stroke="#e67700" stroke-width="4"/>
+<rect x="330" y="1027" width="110" height="26" rx="5" fill="#f1e3c6" stroke="#a0522d" stroke-width="2"/>
+<text x="385" y="1046" font-size="15" text-anchor="middle" fill="#212529" font-weight="400">330 Ом</text>
+<path d="M440 1040H600" stroke="#e67700" stroke-width="4"/>
+<text x="520" y="1032" font-size="13" text-anchor="middle" fill="#495057" font-weight="400">длинная ножка</text>
+<path d="M600 1023 L632 1040 L600 1057Z" fill="#fab005" stroke="#495057" stroke-width="2"/><path d="M633 1023V1057" stroke="#495057" stroke-width="4"/>
+<path d="M635 1040H820" stroke="#343a40" stroke-width="4"/>
+<text x="727" y="1032" font-size="13" text-anchor="middle" fill="#495057" font-weight="400">короткая ножка</text>
+<text x="850" y="1046" font-size="18" text-anchor="start" fill="#212529" font-weight="700">«готовит ответ»</text>
+<path d="M820 975V1100H178" fill="none" stroke="#343a40" stroke-width="4" stroke-linejoin="round"/>
+<circle cx="820" cy="1040" r="7" fill="#343a40"/>
+<rect x="50" y="1086" width="128" height="28" rx="6" fill="#343a40" stroke="none" stroke-width="2"/>
+<text x="114" y="1106" font-size="16" text-anchor="middle" fill="#fff" font-weight="700">20 · GND</text>
+<text x="850" y="1106" font-size="15" text-anchor="start" fill="#495057" font-weight="400">Резистор 220–470 Ом нужен каждому светодиоду.</text>
+<text x="30" y="1167" font-size="16" text-anchor="start" fill="#212529" font-weight="400">● Точка – провода соединены. Пересечение без точки – не соединены.</text>
+<text x="30" y="1194" font-size="16" text-anchor="start" fill="#212529" font-weight="400">GPIO18 и GPIO19 идут сразу к обоим модулям. SD у микрофона и SD у усилителя – разные сигналы.</text>
+<text x="30" y="1221" font-size="16" text-anchor="start" fill="#212529" font-weight="400">Порядок выводов на вашем модуле может отличаться: смотрите на подписи на плате.</text>
 </svg>

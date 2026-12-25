@@ -82,6 +82,15 @@ class Speaker:
         self.stops += 1
 
 
+class Leds:
+    def __init__(self):
+        self.shown = [None]
+
+    def show(self, active):
+        if active != self.shown[-1]:
+            self.shown.append(active)
+
+
 class Recorder:
     """The test decides when recording ends."""
     outcome = None
@@ -103,8 +112,9 @@ class World:
     def __init__(self, **settings):
         World.recorders = []
         self.wake, self.stt, self.agent, self.tts, self.speaker = Wake(), Stt(), Agent(), Tts(), Speaker()
+        self.leds = Leds()
         config = Config(**{"tail_seconds": 0.0, "waiting_tone_seconds": 0.02, **settings})
-        self.box = Assistant(config, self.wake, self.stt, self.agent, self.tts, self.speaker, Recorder)
+        self.box = Assistant(config, self.wake, self.stt, self.agent, self.tts, self.speaker, self.leds, Recorder)
 
     async def until(self, condition):
         for _ in range(1000):
@@ -149,6 +159,23 @@ async def test_wake_word_question_answer_followup_idle():
     await world.say(3, b"")  # silence
     await world.state(State.IDLE)
     assert world.wake.resets == 1 and len(world.agent.asked) == 2
+
+
+@scenario
+async def test_leds_follow_the_conversation():
+    world = World()
+    world.box.on_button()
+    await world.say()
+    await world.listening(2)
+    await world.say(2, b"")
+    await world.state(State.IDLE)
+    assert world.leds.shown == [None, "listen", "think", None, "listen", None]
+    world.agent.delay = 5
+    world.box.on_button()
+    await world.say(3)
+    await world.until(lambda: world.leds.shown[-1] == "think")
+    world.box.on_button()  # cancelled: off at once
+    assert world.leds.shown[-1] is None
 
 
 @scenario

@@ -13,6 +13,7 @@ from typing import Protocol
 from .audio import tone
 from .config import ROOT, Config
 from .errors import VoiceError
+from .leds import LISTEN, THINK, Leds
 from .recorder import Recorder
 from .text import SentenceSplitter
 from .tts import RATE, Synthesizer
@@ -73,10 +74,10 @@ async def prefetch[T](source: AsyncIterator[T], size: int) -> AsyncIterator[T]:
 
 class Assistant:
     def __init__(self, config: Config, wake: WakeWord, stt: Transcriber, agent: Agent, tts: Synthesizer,
-                 speaker, recorder=Recorder) -> None:
+                 speaker, leds: Leds, recorder=Recorder) -> None:
         self._config = config
         self._wake, self._stt, self._agent, self._tts = wake, stt, agent, tts
-        self._speaker, self._new_recorder = speaker, recorder
+        self._speaker, self._leds, self._new_recorder = speaker, leds, recorder
         self.state = State.IDLE
         self._task: asyncio.Task | None = None
         self._background: set[asyncio.Task] = set()
@@ -111,6 +112,8 @@ class Assistant:
         if state is not self.state:
             log.info("%s -> %s", self.state.value, state.value)
             self.state = state
+            # "Listening" lights up later, in _listen(): during the tone nothing is recorded yet.
+            self._leds.show(THINK if state is State.THINKING else None)
 
     def _start(self) -> None:
         self._set_state(State.LISTENING)
@@ -174,6 +177,7 @@ class Assistant:
         # Do not record the tail of our own sound still travelling through the buffers.
         self._muted_until = asyncio.get_running_loop().time() + self._config.tail_seconds
         recorder = self._recorder = self._new_recorder(self._config, no_speech_seconds)
+        self._leds.show(LISTEN)
         try:
             await self._recorded.wait()
         finally:

@@ -1,4 +1,4 @@
-"""Text to speech: OpenAI Realtime with a local Piper fallback. Output is mono s16 PCM."""
+"""Text to speech: OpenAI Realtime or OpenRouter with a local Piper fallback. Output is mono s16 PCM."""
 from __future__ import annotations
 
 import asyncio
@@ -120,6 +120,43 @@ class RealtimeSynthesizer:
                 await asyncio.wait_for(socket.close(), 1)
 
 
+class OpenRouterSynthesizer:
+    """One POST /audio/speech per sentence."""
+
+    def __init__(self, config: Config, http: aiohttp.ClientSession) -> None:
+        self._config, self._http = config, http
+
+    async def prepare(self) -> None:
+        pass
+
+    async def close(self) -> None:
+        pass
+
+    async def synthesize(self, text: str) -> AsyncIterator[bytes]:
+        config = self._config
+        try:
+            async with self._http.post(
+                    f"{config.openrouter_base_url}/audio/speech",
+                    json={"model": config.openrouter_tts_model, "voice": config.openrouter_tts_voice,
+                          "input": text, "response_format": "pcm"},
+                    headers={"Authorization": f"Bearer {config.openrouter_api_key}"},
+                    timeout=aiohttp.ClientTimeout(total=None, sock_connect=8, sock_read=20)) as response:
+                if response.status != 200:
+                    raise openai_error(response.status, (await response.text())[:300])
+                kind = response.headers.get("Content-Type", "")
+                if not kind.startswith(("audio/pcm", "audio/l16", "audio/L16", "application/octet-stream")):
+                    raise VoiceError(f"speech: expected PCM, got {kind}")
+                # The rate is documented per model, 24 kHz for the default one.
+                rate = int(match[1]) if (match := re.search(r"rate=(\d+)", kind)) else RATE
+                if rate == RATE:
+                    async for chunk in response.content.iter_any():
+                        yield chunk
+                else:
+                    yield resample(await response.read(), rate, RATE)
+        except CONNECTION_ERRORS as exc:
+            raise NetworkError(f"speech: {exc!r}") from exc
+
+
 class PiperSynthesizer:
     """Runs Piper as a child process per sentence, so its memory is returned between answers."""
 
@@ -150,7 +187,7 @@ class PiperSynthesizer:
 
 def resample(pcm: bytes, source: int, target: int) -> bytes:
     import numpy as np
-    samples = np.frombuffer(pcm, "<i2")
+    samples = np.frombuffer(pcm[:len(pcm) & ~1], "<i2")
     positions = np.arange(int(len(samples) * target / source)) * source / target
     return np.interp(positions, np.arange(len(samples)), samples).astype("<i2").tobytes()
 
@@ -194,5 +231,5 @@ def create(config: Config, http: aiohttp.ClientSession) -> Synthesizer:
         if not config.piper_installed:
             raise VoiceError(f"нет голоса Piper: {config.path(config.piper_model)}")
         return PiperSynthesizer(config)
-    primary = RealtimeSynthesizer(config, http)
+    primary = (OpenRouterSynthesizer if config.tts_engine == "openrouter" else RealtimeSynthesizer)(config, http)
     return FallbackSynthesizer(primary, PiperSynthesizer(config)) if config.piper_installed else primary
