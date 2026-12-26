@@ -80,3 +80,16 @@ def test_gpio_conflicts(tmp_path, line, ok):
     else:
         with pytest.raises(ConfigError, match="GPIO"):
             config.check()
+
+
+@pytest.mark.parametrize("password, problem", [
+    ("", "DASHBOARD_PASSWORD"), ("short", "10 символов"), ("with space 123", "пробелы"),
+    ("back\\slash1234", "косую"), ("quote'inside12", "кавычки"), ("p$ss#`w%rd=1", None)])
+def test_dashboard_on_network_needs_a_password(tmp_path, password, problem):
+    config = load(write(tmp_path, f"OPENAI_API_KEY=a\nDASHBOARD_ACCESS=network\nDASHBOARD_PASSWORD={password}"), {})
+    if problem:
+        with pytest.raises(ConfigError, match=problem):
+            config.check()
+    else:
+        config.check()
+        assert config.dashboard_password == password

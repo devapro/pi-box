@@ -10,14 +10,14 @@ usage() {
     cat <<'TEXT'
 Использование: ./pibox КОМАНДА
   status          состояние сервисов и память
-  logs [hermes]   журнал голосового сервиса или Hermes (выход: Ctrl+C)
+  logs [ИМЯ]      журнал голосового сервиса, hermes или dashboard (выход: Ctrl+C)
   restart         применить изменения .env и перезапустить
   doctor          проверить звук, микрофон, ключ, Hermes и память
   test-audio      проиграть ноты, записать и воспроизвести голос
   test-leds       зажечь светодиоды по очереди
   say "текст"     произнести текст
   ask "вопрос"    спросить без микрофона: ответ на экране и голосом
-  dashboard       открыть панель Hermes, пока команда не остановлена
+  dashboard       открыть панель Hermes или показать её адреса в сети
   hermes ...      выполнить команду Hermes, например: ./pibox hermes config
   update          скачать новую версию pi-box и установить
   uninstall       удалить сервисы и настройки звука
@@ -35,39 +35,47 @@ with_free_audio() {
     voice "$@"
 }
 
+# The dashboard service counts only while it is switched on.
+active_units() {
+    printf '%s\n' "${UNITS[@]}"
+    if dashboard_on_network; then printf '%s\n' "$DASHBOARD_UNIT"; fi
+}
+
 memory() {
     awk '/^MemAvailable/ { printf "  Свободно памяти: %d МБ\n", $2 / 1024 }' /proc/meminfo
     local unit used
-    for unit in "${UNITS[@]}"; do
+    for unit in $(active_units); do
         used="$(systemctl show -p MemoryCurrent --value "$unit" 2>/dev/null || true)"
         case "$used" in '' | *[!0-9]*) used="нет данных" ;; *) used="$((used / 1048576)) МБ" ;; esac
         printf '  %s: %s\n' "$unit" "$used"
     done
 }
 
-# The web interface is prebuilt (deploy/build-dashboard.sh): building it takes over 1 GB of RAM.
-# It runs only on demand and listens only on this machine: its pages give full control of the agent.
-# Hermes lets a browser in through a one-use link, so the tunnel has to be open before it is printed.
+# By default the panel runs only on demand and listens only on this machine: its pages give full
+# control of the agent. Hermes then lets a browser in through a one-use link, so the tunnel has to
+# be open before it is printed. With DASHBOARD_ACCESS=network it is a service with a password.
 dashboard() {
-    local archive="$ROOT/deploy/hermes-dashboard.tar.gz" port=9119 target address
+    local files address
     [ -x "$HERMES" ] || die "Hermes не установлен. Запустите ./install.sh"
-    target="$STATE_DIR/dashboard-$(sha256sum "$archive" | cut -c1-12)"
-    if [ ! -f "$target/index.html" ]; then
-        rm -rf "${STATE_DIR:?}"/dashboard-*
-        mkdir -p "$target.part"
-        tar -xzf "$archive" -C "$target.part"
-        mv "$target.part" "$target"
-    fi
-    address="$(hostname -I 2>/dev/null | awk '{ print $1 }')"
     step "Панель Hermes"
+    if dashboard_on_network; then
+        systemctl is-active --quiet "$DASHBOARD_UNIT" 2>/dev/null \
+            || die "сервис панели не работает. Выполните ./pibox restart, журнал: ./pibox logs dashboard"
+        info "Открыта в локальной сети и VPN. Адреса этой платы:"
+        dashboard_addresses
+        info "Имя: admin, пароль: DASHBOARD_PASSWORD из .env. После запуска платы откроется через минуту-две"
+        return 0
+    fi
+    files="$(dashboard_files)"
+    address="$(hostname -I 2>/dev/null | awk '{ print $1 }')"
     info "Откройте на своём компьютере ещё одно окно терминала, выполните и не закрывайте:"
-    info "  ssh -N -L $port:127.0.0.1:$port $(id -un)@${address:-$(hostname)}"
+    info "  ssh -N -L $DASHBOARD_PORT:127.0.0.1:$DASHBOARD_PORT $(id -un)@${address:-$(hostname)}"
     if [ -t 0 ]; then read -rp "  Когда туннель открыт, нажмите Enter: "; fi
     info "Запускаю, это займёт до минуты. Затем откройте в браузере ссылку .../webapp/launch#ticket=..."
     info "Она одноразовая и живёт минуту. Новая ссылка: ./pibox dashboard в другом окне. Остановить: Ctrl+C"
     cd "$WORKSPACE"
-    HERMES_DISABLE_LAZY_INSTALLS=1 MALLOC_ARENA_MAX=2 HERMES_WEB_DIST="$target" \
-        exec "$HERMES" dashboard --host 127.0.0.1 --port "$port" --no-open
+    HERMES_DISABLE_LAZY_INSTALLS=1 MALLOC_ARENA_MAX=2 HERMES_WEB_DIST="$files" \
+        exec "$HERMES" dashboard --host 127.0.0.1 --port "$DASHBOARD_PORT" --no-open
 }
 
 [ $# -gt 0 ] || { usage; exit 2; }
@@ -81,13 +89,15 @@ esac
 
 case "$command" in
     status)
-        systemctl --no-pager --lines=0 status "${UNITS[@]}" || true
+        # shellcheck disable=SC2046
+        systemctl --no-pager --lines=0 status $(active_units) || true
         memory
         ;;
     logs)
         case "${1:-}" in
             "") journalctl -u pibox.service -n 100 -f ;;
             hermes) journalctl -u pibox-hermes.service -n 100 -f ;;
+            dashboard) journalctl -u "$DASHBOARD_UNIT" -n 100 -f ;;
             *) die "неизвестный журнал: $1" ;;
         esac
         ;;
@@ -95,15 +105,21 @@ case "$command" in
         check_settings
         load_settings
         configure_hermes
+        configure_dashboard
         sudo systemctl restart "${UNITS[@]}"
+        apply_dashboard_service
         info "Перезапущено"
         ;;
     doctor)
         code=0
         with_free_audio doctor "$@" || code=1
-        for unit in "${UNITS[@]}"; do
+        for unit in $(active_units); do
             systemctl is-enabled --quiet "$unit" 2>/dev/null || { echo "✗ сервис $unit не включён"; code=1; }
         done
+        if dashboard_on_network && ! curl -fsS -o /dev/null --max-time 10 "http://127.0.0.1:$DASHBOARD_PORT/login"; then
+            echo "✗ панель Hermes не отвечает: ./pibox logs dashboard"
+            code=1
+        fi
         memory
         exit "$code"
         ;;
@@ -119,8 +135,8 @@ case "$command" in
         exec "$ROOT/install.sh" "$@"
         ;;
     uninstall)
-        sudo systemctl disable --now "${UNITS[@]}" 2>/dev/null || true
-        for unit in "${UNITS[@]}"; do sudo rm -f "/etc/systemd/system/${unit:?}"; done
+        for unit in "${UNITS[@]}" "$DASHBOARD_UNIT"; do sudo systemctl disable --now "$unit" 2>/dev/null || true; done
+        for unit in "${UNITS[@]}" "$DASHBOARD_UNIT"; do sudo rm -f "/etc/systemd/system/${unit:?}"; done
         sudo systemctl daemon-reload
         if [ -f /boot/firmware/config.txt ]; then
             temp="$(mktemp)"

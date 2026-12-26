@@ -8,7 +8,9 @@ HERMES="$HERMES_HOME/hermes-agent/.hermes/bin/hermes"
 LIGHTPANDA="$STATE_DIR/bin/lightpanda"
 WORKSPACE="$HOME/pibox-workspace"
 UNITS=(pibox-hermes.service pibox.service)
-export HERMES HERMES_HOME STATE_DIR LIGHTPANDA WORKSPACE VENV UNITS
+DASHBOARD_UNIT=pibox-dashboard.service # runs only with DASHBOARD_ACCESS=network
+DASHBOARD_PORT=9119
+export HERMES HERMES_HOME STATE_DIR LIGHTPANDA WORKSPACE VENV UNITS DASHBOARD_UNIT DASHBOARD_PORT
 
 if [ -t 1 ]; then BOLD=$'\033[1m'; RED=$'\033[31m'; RESET=$'\033[0m'; else BOLD=""; RED=""; RESET=""; fi
 step() { printf '\n%s==> %s%s\n' "$BOLD" "$1" "$RESET"; }
@@ -63,6 +65,60 @@ configure_hermes() {
     HERMES_API_KEY="$(sed -n 's/^HERMES_API_KEY=//p' "$STATE_DIR/secrets.env")"
     export HERMES_API_KEY
     "$ROOT/deploy/configure-hermes.sh"
+}
+
+dashboard_on_network() { [ "$(env_get DASHBOARD_ACCESS ssh | tr '[:upper:]' '[:lower:]')" = network ]; }
+
+# The web interface is prebuilt (deploy/build-dashboard.sh): building it takes over 1 GB of RAM.
+# Unpacks it once and prints the folder.
+dashboard_files() {
+    local archive="$ROOT/deploy/hermes-dashboard.tar.gz" target
+    target="$STATE_DIR/dashboard-$(sha256sum "$archive" | cut -c1-12)"
+    if [ ! -f "$target/index.html" ]; then
+        rm -rf "${STATE_DIR:?}"/dashboard-*
+        mkdir -p "$target.part"
+        tar -xzf "$archive" -C "$target.part"
+        mv "$target.part" "$target"
+    fi
+    printf '%s' "$target"
+}
+
+# The sign-in goes only to the dashboard service, not into the Hermes settings.
+# config.py allows no quotes or backslashes in the password, so systemd reads it literally.
+configure_dashboard() {
+    local file="$STATE_DIR/dashboard.env" files secret
+    if ! dashboard_on_network; then
+        rm -f "${file:?}"
+        return 0
+    fi
+    files="$(dashboard_files)"
+    # Signs the browser sessions: stable, so that a restart does not sign everyone out.
+    secret="$({ printf 'dashboard:'; cat "$STATE_DIR/secrets.env"; } | sha256sum | cut -c1-64)"
+    (umask 077; cat > "$file.part" <<ENV
+HERMES_WEB_DIST='$files'
+HERMES_DASHBOARD_BASIC_AUTH_USERNAME='admin'
+HERMES_DASHBOARD_BASIC_AUTH_PASSWORD='$(env_get DASHBOARD_PASSWORD)'
+HERMES_DASHBOARD_BASIC_AUTH_SECRET='$secret'
+ENV
+    )
+    mv "$file.part" "$file"
+}
+
+# apply_dashboard_service [no-start]: make the service match DASHBOARD_ACCESS.
+apply_dashboard_service() {
+    if dashboard_on_network; then
+        sudo systemctl enable --quiet "$DASHBOARD_UNIT"
+        [ "${1:-}" = no-start ] || sudo systemctl restart "$DASHBOARD_UNIT"
+    elif systemctl is-enabled --quiet "$DASHBOARD_UNIT" 2>/dev/null; then
+        sudo systemctl disable --quiet --now "$DASHBOARD_UNIT"
+    fi
+}
+
+dashboard_addresses() {
+    local address
+    for address in $(hostname -I 2>/dev/null); do
+        case "$address" in *:*) ;; *) info "  http://$address:$DASHBOARD_PORT" ;; esac
+    done
 }
 
 # Checks every daemon setting; the message is already in Russian.

@@ -183,6 +183,7 @@ configure() {
         (umask 077; printf 'HERMES_API_KEY=%s\n' "$(od -An -N32 -tx1 /dev/urandom | tr -d ' \n')" > "$STATE_DIR/secrets.env")
     fi
     configure_hermes
+    configure_dashboard
     info "Записаны"
 }
 
@@ -230,7 +231,7 @@ configure_board() {
 install_services() {
     step "Сервисы"
     local unit
-    for unit in "${UNITS[@]}"; do
+    for unit in "${UNITS[@]}" "$DASHBOARD_UNIT"; do
         sed -e "s|@USER@|$(id -un)|g" -e "s|@HOME@|$HOME|g" -e "s|@ROOT@|$ROOT|g" -e "s|@HERMES@|$HERMES|g" \
             -e "s|@HERMES_HOME@|$HERMES_HOME|g" -e "s|@WORKSPACE@|$WORKSPACE|g" \
             "$ROOT/deploy/$unit" > "$STATE_DIR/$unit"
@@ -243,7 +244,12 @@ install_services() {
     sudo usermod -aG audio,gpio "$(id -un)"
     sudo systemctl daemon-reload
     sudo systemctl enable --quiet "${UNITS[@]}"
-    if [ "$NEED_REBOOT" = false ]; then sudo systemctl restart "${UNITS[@]}"; fi
+    if [ "$NEED_REBOOT" = false ]; then
+        sudo systemctl restart "${UNITS[@]}"
+        apply_dashboard_service
+    else
+        apply_dashboard_service no-start
+    fi
 }
 
 finish() {
@@ -261,6 +267,7 @@ finish() {
     fi
     step "Готово"
     info "Скажите «Hey Jarvis» или нажмите кнопку. Проверка: ./pibox doctor"
+    if dashboard_on_network; then info "Панель Hermes: ./pibox dashboard покажет адреса"; fi
 }
 
 check_system

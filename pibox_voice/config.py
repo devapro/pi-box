@@ -93,6 +93,8 @@ class Config:
     led_listen_gpio: int = setting("LED_LISTEN_GPIO", 23, number(int, -1, 27))
     led_think_gpio: int = setting("LED_THINK_GPIO", 24, number(int, -1, 27))
     audio_device: str = setting("AUDIO_DEVICE", "")
+    dashboard_access: str = setting("DASHBOARD_ACCESS", "ssh", choice("ssh", "network"))
+    dashboard_password: str = setting("DASHBOARD_PASSWORD", "", secret=True)
     hermes_url: str = setting("HERMES_URL", "http://127.0.0.1:8642")
     hermes_key: str = setting("HERMES_API_KEY", "", secret=True)
 
@@ -113,6 +115,14 @@ class Config:
                 raise ConfigError(f"В .env не заполнен {name}, он нужен для {', '.join(needed_by)}")
             if any(char.isspace() for char in key):
                 raise ConfigError(f"В {name} есть пробелы. Проверьте .env")
+        if self.dashboard_access == "network":
+            password = self.dashboard_password
+            if len(password) < 10:
+                raise ConfigError("Для DASHBOARD_ACCESS=network нужен DASHBOARD_PASSWORD не короче 10 символов: "
+                                  "панель даёт полный доступ к агенту")
+            # deploy/common.sh passes it through a systemd environment file.
+            if any(char.isspace() or char in "'\"\\" for char in password):
+                raise ConfigError("В DASHBOARD_PASSWORD нельзя использовать пробелы, кавычки и обратную косую черту")
         taken = dict.fromkeys(SOUND_GPIO, "звуком")
         for name, gpio in (("BUTTON_GPIO", self.button_gpio), ("LED_LISTEN_GPIO", self.led_listen_gpio),
                            ("LED_THINK_GPIO", self.led_think_gpio)):

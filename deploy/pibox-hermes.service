@@ -22,7 +22,7 @@ OOMScoreAdjust=500
 NoNewPrivileges=yes
 ProtectSystem=full
 ReadOnlyPaths=@ROOT@
-InaccessiblePaths=@ROOT@/.env @ROOT@/.state/secrets.env
+InaccessiblePaths=@ROOT@/.env @ROOT@/.state/secrets.env -@ROOT@/.state/dashboard.env
 
 [Install]
 WantedBy=multi-user.target

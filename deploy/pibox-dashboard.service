@@ -1,0 +1,30 @@
+[Unit]
+Description=pi-box: Hermes dashboard for the local network and VPN
+Wants=network-online.target
+After=network-online.target
+
+# Runs only with DASHBOARD_ACCESS=network. Hermes itself refuses to listen on the
+# network without a password. 0.0.0.0 covers the LAN and VPN interfaces, IPv4 only.
+[Service]
+User=@USER@
+WorkingDirectory=@WORKSPACE@
+Environment=HOME=@HOME@ HERMES_HOME=@HERMES_HOME@ MALLOC_ARENA_MAX=2 HERMES_DISABLE_LAZY_INSTALLS=1
+EnvironmentFile=@ROOT@/.state/dashboard.env
+ExecStart=@HERMES@ dashboard --host 0.0.0.0 --port 9119 --no-open
+Restart=always
+RestartSec=10
+KillMode=mixed
+TimeoutStopSec=15
+
+# First to go when memory runs out: the assistant matters more.
+MemoryHigh=350M
+MemoryMax=450M
+OOMScoreAdjust=800
+
+NoNewPrivileges=yes
+ProtectSystem=full
+ReadOnlyPaths=@ROOT@
+InaccessiblePaths=@ROOT@/.env @ROOT@/.state/secrets.env @ROOT@/.state/dashboard.env
+
+[Install]
+WantedBy=multi-user.target
