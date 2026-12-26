@@ -89,6 +89,7 @@ class Config:
     mic_channel: str = setting("MIC_CHANNEL", "left", choice("left", "right", "mix"))
     mic_gain_db: float = setting("MIC_GAIN_DB", 18.0, number(float, -20, 60))
     volume: int = setting("VOLUME", 70, number(int, 0, 100))
+    music_volume: int = setting("MUSIC_VOLUME", 60, number(int, 0, 100))
     button_gpio: int = setting("BUTTON_GPIO", 17, number(int, -1, 27))
     led_listen_gpio: int = setting("LED_LISTEN_GPIO", 23, number(int, -1, 27))
     led_think_gpio: int = setting("LED_THINK_GPIO", 24, number(int, -1, 27))
@@ -104,6 +105,9 @@ class Config:
     max_record_seconds: float = 30.0
     waiting_tone_seconds: float = 4.0
     tail_seconds: float = 0.15
+    # Also written in deploy/: configure-hermes.sh, pibox.service and install.sh.
+    media_port: int = 8650
+    music_dir: str = "~/pibox-workspace/music"
 
     def check(self) -> None:
         """Raise ConfigError for settings that are valid alone but not together."""

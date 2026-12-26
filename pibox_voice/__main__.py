@@ -6,6 +6,7 @@ import asyncio
 import contextlib
 import logging
 import math
+import shutil
 import signal
 import sys
 import uuid
@@ -19,6 +20,9 @@ from .audio import FRAME_MS, MIC_RATE, Microphone, Speaker, find_device, tone
 from .config import Config, ConfigError, load, openrouter_model
 from .errors import CONNECTION_ERRORS, VoiceError
 from .hermes import HermesClient
+from .media import Library
+from .media_tools import MediaServer
+from .player import Player
 from .text import SentenceSplitter
 
 log = logging.getLogger("pibox")
@@ -29,9 +33,15 @@ async def run(config: Config) -> int:
     speaker = Speaker(device, config.volume)
     detector = wake.create(config)
     lamps = leds.Leds(config.led_listen_gpio, config.led_think_gpio)
+    player = Player(speaker, config.music_volume)
     async with aiohttp.ClientSession() as http:
         assistant = Assistant(config, detector, stt.CloudTranscriber(config, http), HermesClient(config, http),
-                              tts.create(config, http), speaker, lamps)
+                              tts.create(config, http), speaker, player, lamps)
+        media = MediaServer(player, Library(config.path(config.music_dir), http), config.hermes_key)
+        try:
+            await media.start(config.media_port)
+        except OSError as exc:  # the assistant works without music
+            log.error("music tools are unavailable: %s", exc)
         button.watch(config.button_gpio, assistant.on_button)
         stop = asyncio.Event()
         for number in (signal.SIGTERM, signal.SIGINT):
@@ -43,6 +53,7 @@ async def run(config: Config) -> int:
         log.info("ready: device %s, wake word %r, speech engine %s", device, detector.phrase, config.tts_engine)
         await asyncio.wait([microphone, stopping], return_when=asyncio.FIRST_COMPLETED)
         watching.cancel()
+        await media.close()
         await assistant.close()
         lamps.close()
         if microphone.done():
@@ -205,6 +216,8 @@ async def doctor(config: Config, with_audio: bool) -> int:
         report(False, "", f"слово активации: {exc}")
     print(("✓" if config.piper_installed else "–") + " запасной голос Piper "
           + ("установлен" if config.piper_installed else "не установлен"))
+    report(bool(shutil.which("ffmpeg")), "музыка и радио: ffmpeg установлен",
+           "музыка и радио: нет ffmpeg, запустите ./install.sh")
 
     async with aiohttp.ClientSession() as http:
         await check_cloud(config, http, report)

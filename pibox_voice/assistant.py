@@ -14,6 +14,7 @@ from .audio import tone
 from .config import ROOT, Config
 from .errors import VoiceError
 from .leds import LISTEN, THINK, Leds
+from .player import Player
 from .recorder import Recorder
 from .text import SentenceSplitter
 from .tts import RATE, Synthesizer
@@ -76,10 +77,10 @@ async def prefetch[T](source: AsyncIterator[T], size: int) -> AsyncIterator[T]:
 
 class Assistant:
     def __init__(self, config: Config, wake: WakeWord, stt: Transcriber, agent: Agent, tts: Synthesizer,
-                 speaker, leds: Leds, recorder=Recorder) -> None:
+                 speaker, player: Player, leds: Leds, recorder=Recorder) -> None:
         self._config = config
         self._wake, self._stt, self._agent, self._tts = wake, stt, agent, tts
-        self._speaker, self._leds, self._new_recorder = speaker, leds, recorder
+        self._speaker, self._player, self._leds, self._new_recorder = speaker, player, leds, recorder
         self.state = State.IDLE
         self._task: asyncio.Task | None = None
         self._background: set[asyncio.Task] = set()
@@ -118,11 +119,13 @@ class Assistant:
             self._leds.show(*[THINK] if state is State.THINKING else [])
 
     def _start(self) -> None:
+        self._player.hold()  # the sound card is needed, and the microphone must not hear the music
         self._set_state(State.LISTENING)
         self._task = asyncio.create_task(self._conversation())
         self._task.add_done_callback(self._finished)
 
     def _cancel(self) -> None:
+        self._player.stop()  # the button means silence, for music too
         self._speaker.stop()
         task, self._task = self._task, None
         if task:
@@ -136,6 +139,7 @@ class Assistant:
         self._recorder = None
         self._wake.reset()
         self._set_state(State.IDLE)
+        self._player.release()
 
     def _finished(self, task: asyncio.Task) -> None:
         if task is self._task:  # otherwise it was cancelled and a new one may be running
@@ -201,7 +205,8 @@ class Assistant:
                     return
                 log.info("question: %d characters", len(text))
                 await self._answer(text)
-                wait = self._config.followup_seconds
+                # Music must not wait for a follow-up that rarely comes.
+                wait = 0 if self._player.active else self._config.followup_seconds
         except VoiceError as exc:
             log.error("%s: %s", type(exc).__name__, exc)
             self._spawn(self._agent.stop())
@@ -291,5 +296,6 @@ class Assistant:
     async def close(self) -> None:
         if self.state is not State.IDLE:
             self._cancel()
+        await self._player.close()
         if self._background:
             await asyncio.wait(self._background, timeout=2)

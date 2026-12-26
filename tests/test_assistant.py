@@ -4,6 +4,7 @@ import asyncio
 from pibox_voice.assistant import TONE_NOTHING, Assistant, State
 from pibox_voice.config import Config
 from pibox_voice.errors import AgentUnavailable, KeyRejected, NetworkError
+from pibox_voice.player import Player, Track
 
 FRAME = bytes(640)
 
@@ -119,7 +120,9 @@ class World:
         self.wake, self.stt, self.agent, self.tts, self.speaker = Wake(), Stt(), Agent(), Tts(), Speaker()
         self.leds = Leds()
         config = Config(**{"tail_seconds": 0.0, "waiting_tone_seconds": 0.02, **settings})
-        self.box = Assistant(config, self.wake, self.stt, self.agent, self.tts, self.speaker, self.leds, Recorder)
+        self.player = Player(self.speaker, 50)
+        self.box = Assistant(config, self.wake, self.stt, self.agent, self.tts, self.speaker, self.player, self.leds,
+                             Recorder)
 
     async def until(self, condition):
         for _ in range(1000):
@@ -342,3 +345,28 @@ async def test_new_session_after_idle_time():
     await world.say(2)
     await world.listening(3)
     assert len({session for _, session in world.agent.asked}) == 2
+
+
+@scenario
+async def test_music_waits_for_the_conversation_and_skips_the_followup():
+    world = World()
+    world.speaker.seconds = 0.001
+    ask = world.agent.ask
+
+    async def starts_music(text, session_id):
+        world.player.play([Track("/missing.wav", "song", 100.0)])
+        async for delta in ask(text, session_id):
+            yield delta
+    world.agent.ask = starts_music
+    world.box.on_button()
+    await world.say()
+    await world.state(State.SPEAKING)
+    assert world.player.active and world.player._task is None
+    await world.state(State.IDLE)
+    assert len(World.recorders) == 1 and world.player._task  # no second recording
+    world.wake.hit = True
+    world.box.on_frame(FRAME)  # the wake word works over the music and silences it
+    assert world.box.state is State.LISTENING and world.player.active and world.player._task is None
+    world.box.on_button()  # the button stops everything
+    assert not world.player.track
+    await world.box.close()

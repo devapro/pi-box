@@ -92,7 +92,7 @@ check_system() {
     [ "$free_mb" -ge "$needed_mb" ] || die "мало места: свободно $free_mb МБ, нужно $needed_mb МБ"
     [ -f "$ROOT/.env" ] || die "нет файла .env. Выполните: cp .env.example .env && nano .env"
     chmod 600 "$ROOT/.env"
-    mkdir -p "$STATE_DIR/bin" "$ROOT/models" "$WORKSPACE"
+    mkdir -p "$STATE_DIR/bin" "$ROOT/models" "$WORKSPACE/music"
     chmod 700 "$STATE_DIR"
     sudo -v || die "нужны права sudo"
 }
@@ -100,7 +100,7 @@ check_system() {
 install_packages() {
     step "Системные пакеты"
     # libatomic1 is needed by the Node.js that Hermes downloads.
-    apt_install ca-certificates curl git python3 python3-venv alsa-utils libatomic1 xz-utils
+    apt_install ca-certificates curl git python3 python3-venv alsa-utils libatomic1 xz-utils ffmpeg
 }
 
 pip_install() {

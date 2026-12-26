@@ -52,6 +52,7 @@ if [ -n "$SEARCH_PROVIDER" ]; then
 fi
 
 # --- settings that always follow .env, and the safety policy ---
+# shellcheck disable=SC2016 # Hermes itself expands ${API_SERVER_KEY}
 settings=(
     model.provider "$provider"
     model.default "$LLM_MODEL"
@@ -62,6 +63,11 @@ settings=(
     approvals.timeout 15
     approvals.unattended_mode deny
     approvals.cron_mode deny
+    # The player lives in the voice service (pibox_voice/media_tools.py). Hermes fills in the key itself.
+    mcp_servers.pibox.url http://127.0.0.1:8650/mcp
+    mcp_servers.pibox.headers '{"Authorization":"Bearer ${API_SERVER_KEY}"}'
+    mcp_servers.pibox.timeout 60
+    mcp_servers.pibox.enabled true
 )
 if [ -n "$SEARCH_PROVIDER" ]; then
     settings+=(web.search_backend "$SEARCH_PROVIDER")

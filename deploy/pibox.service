@@ -21,6 +21,7 @@ OOMScoreAdjust=-700
 NoNewPrivileges=yes
 ProtectSystem=strict
 ProtectHome=read-only
+ReadWritePaths=@WORKSPACE@/music
 PrivateTmp=yes
 
 [Install]

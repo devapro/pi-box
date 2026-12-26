@@ -1,0 +1,307 @@
+"""Player, music library and MCP tools. Real: ffmpeg, HTTP, the speaker pipeline. Fake: aplay and the catalogs."""
+import asyncio
+import contextlib
+import os
+import shutil
+import subprocess
+import time
+import wave
+from pathlib import Path
+
+import aiohttp
+import numpy as np
+import pytest
+from aiohttp import web
+
+from pibox_voice.audio import Speaker
+from pibox_voice.media import Library, safe_name, seconds
+from pibox_voice.media_tools import TOOLS, MediaServer
+from pibox_voice.player import MediaError, Player, Track, probe
+
+pytestmark = pytest.mark.skipif(not shutil.which("ffmpeg"), reason="needs ffmpeg")
+HERE = Path(__file__).parent
+KEY = "test-key"
+
+
+def write_wav(path: Path, length: float, frequency: int = 440) -> Path:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    samples = np.sin(np.arange(int(length * 24000)) * 2 * np.pi * frequency / 24000) * 16000
+    with wave.open(str(path), "wb") as output:
+        output.setparams((1, 2, 24000, 0, "NONE", ""))
+        output.writeframes(samples.astype("<i2").tobytes())
+    return path
+
+
+class Web:
+    """Radio Browser, archive.org, a live stream and files on one local server."""
+
+    def __init__(self, folder: Path) -> None:
+        self.folder, self.listeners, self.searches, self.drop = folder, 0, [], False
+        self.mp3 = folder / "tone.mp3"
+        subprocess.run(["ffmpeg", "-loglevel", "error", "-i", write_wav(folder / "tone.wav", 3), "-b:a", "64k",
+                        self.mp3], check=True)
+
+    def app(self) -> web.Application:
+        app = web.Application()
+        app.router.add_get("/live", self.live)
+        app.router.add_get("/json/stations/search", self.stations)
+        app.router.add_get("/advancedsearch.php", self.items)
+        app.router.add_get("/metadata/{id}", self.metadata)
+        for path in ("/tone.mp3", "/download/{id}/{name}"):
+            app.router.add_get(path, self.file)
+        app.router.add_get("/list.pls", self.playlist)
+        app.router.add_get("/page.html", self.page)
+        app.router.add_get("/evil.m3u8", self.evil)
+        return app
+
+    async def file(self, request):
+        return web.FileResponse(self.mp3)
+
+    async def playlist(self, request):
+        return web.Response(text=f"[playlist]\nFile1=http://{request.host}/live\n")
+
+    async def page(self, request):
+        return web.Response(text="<html>", content_type="text/html")
+
+    async def evil(self, request):
+        return web.Response(content_type="application/vnd.apple.mpegurl", text="#EXTM3U\n#EXT-X-TARGETDURATION:3\n"
+                            f"#EXTINF:3,\nfile://{self.folder}/tone.wav\n#EXT-X-ENDLIST\n")
+
+    async def live(self, request):
+        self.listeners += 1
+        response = web.StreamResponse(headers={"Content-Type": "audio/mpeg", "icy-name": "Тест FM"})
+        await response.prepare(request)
+        data = self.mp3.read_bytes()
+        with contextlib.suppress(ConnectionError):
+            while not self.drop:
+                await response.write(data)
+                await asyncio.sleep(0.05)
+        return response
+
+    async def stations(self, request):
+        self.searches.append(dict(request.query))
+        if "tag" in request.query:
+            return web.json_response([])
+        return web.json_response([{"name": " Тест FM ", "url": "", "url_resolved": f"http://{request.host}/live",
+                                   "tags": "jazz", "countrycode": "RU", "bitrate": 64}])
+
+    async def items(self, request):
+        self.searches.append(dict(request.query))
+        return web.json_response({"response": {"docs": [{"identifier": "album-1", "title": "Альбом"}]}})
+
+    async def metadata(self, request):
+        def file(name, source, track):
+            return {"name": name, "source": source, "track": track, "length": "0:03", "title": f"Песня {track}"}
+        return web.json_response({"files": [
+            file("b.mp3", "original", "2/2"), file("a.mp3", "original", "10"), file("c d.mp3", "original", "1"),
+            file("b_64kb.mp3", "derivative", "2"), {"name": "cover.jpg", "source": "original"}]})
+
+
+class Bench:
+    def __init__(self, folder: Path) -> None:
+        self.folder, self.music = folder, folder / "music"
+        self.music.mkdir()
+        self.web = Web(folder)
+
+    @contextlib.asynccontextmanager
+    async def running(self):
+        runner = web.AppRunner(self.web.app(), shutdown_timeout=0.1)
+        await runner.setup()
+        site = web.TCPSite(runner, "127.0.0.1", 0)
+        await site.start()
+        self.url = f"http://127.0.0.1:{site._server.sockets[0].getsockname()[1]}"
+        self.player = Player(Speaker("fake", 100), 100)
+        async with aiohttp.ClientSession() as self.http:
+            self.library = Library(self.music, self.http)
+            self.library.radio, self.library.archive = (self.url,), self.url
+            server = MediaServer(self.player, self.library, KEY)
+            self.mcp = f"http://127.0.0.1:{await server.start(0)}/mcp"
+            try:
+                yield self
+            finally:
+                await server.close()
+                await self.player.close()
+        await runner.cleanup()
+
+    async def rpc(self, method: str, key: str = KEY, **params) -> dict:
+        async with self.http.post(self.mcp, headers={"Authorization": f"Bearer {key}"}, json={
+                "jsonrpc": "2.0", "id": 1, "method": method, "params": params}) as response:
+            return await response.json() | {"status": response.status}
+
+    async def call(self, tool: str, error: bool = False, **arguments) -> str:
+        result = (await self.rpc("tools/call", name=tool, arguments=arguments))["result"]
+        assert result["isError"] is error, result
+        return result["content"][0]["text"]
+
+    async def until(self, condition, timeout: float = 10) -> None:
+        deadline = time.monotonic() + timeout
+        while not condition():
+            assert time.monotonic() < deadline, "timeout"
+            await asyncio.sleep(0.01)
+
+    def heard(self) -> list[float]:
+        """Seconds of sound for each aplay run."""
+        result = []
+        for path in sorted(self.folder.glob("played-*.raw")):
+            data = path.read_bytes()
+            samples = np.frombuffer(data[:len(data) // 8 * 8], "<i4")[::2]
+            # a sine is near zero for a moment in every period: count 10 ms blocks instead of samples
+            blocks = np.abs(samples[:len(samples) // 480 * 480].reshape(-1, 480).astype(np.int64)).max(axis=1)
+            result.append(float((blocks > 2**20).sum() / 100))
+        return result
+
+    def peak(self) -> int:
+        data = sorted(self.folder.glob("played-*.raw"))[-1].read_bytes()
+        return int(np.abs(np.frombuffer(data[-48000 // 960 * 960 * 8:], "<i4").astype(np.int64)).max())
+
+
+def scenario(function):
+    def test(tmp_path, monkeypatch):
+        monkeypatch.setenv("PIBOX_FAKE_AUDIO", str(tmp_path))
+        monkeypatch.setenv("PATH", f"{HERE / 'bin'}:{os.environ['PATH']}")
+
+        async def run():
+            async with Bench(tmp_path).running() as bench:
+                await function(bench)
+        asyncio.run(asyncio.wait_for(run(), 15))
+    test.__name__ = function.__name__
+    return test
+
+
+@scenario
+async def test_files_play_one_after_another_and_the_queue_ends(bench):
+    tracks = [Track(str(write_wav(bench.folder / f"{n}.wav", 0.5)), str(n), 0.5) for n in range(2)]
+    bench.player.play([tracks[0], Track(str(bench.folder / "missing.wav"), "x", 1.0), tracks[1]])
+    await bench.until(lambda: not bench.player.track)
+    assert bench.heard() == [pytest.approx(0.5, abs=0.05)] * 2
+
+
+@scenario
+async def test_a_conversation_interrupts_and_the_file_goes_on_from_the_same_place(bench):
+    bench.player.play([Track(str(write_wav(bench.folder / "long.wav", 4)), "long", 4.0)])
+    await bench.until(lambda: bench.player.position > 1.5)
+    bench.player.hold()
+    started = time.monotonic()
+    await Speaker.play(bench.player._speaker, b"\0\0" * 240)  # the card is free for speech at once
+    assert time.monotonic() - started < 0.7
+    assert len(bench.heard()) == 2 and bench.player.active
+    bench.player.release()
+    await bench.until(lambda: not bench.player.track)
+    first, _, second = bench.heard()
+    assert first > 1 and first + second == pytest.approx(4, abs=0.5)
+
+
+@scenario
+async def test_live_stream_is_probed_resumed_and_reconnected(bench):
+    length, tags = await probe(bench.url + "/live")
+    assert length is None and tags["icy-name"] == "Тест FM"
+    assert "Тест FM" in await bench.call("play", sources=[bench.url + "/list.pls"])
+    await bench.until(lambda: bench.player.position > 0.5)
+    connections = bench.web.listeners
+    bench.player.hold()
+    bench.player.release()
+    await bench.until(lambda: bench.web.listeners > connections)
+    bench.web.drop = True  # the station closes the connection
+    await asyncio.sleep(0.3)
+    bench.web.drop = False
+    connections = bench.web.listeners
+    await bench.until(lambda: bench.web.listeners > connections, 20)
+    assert bench.player.active
+
+
+@scenario
+async def test_volume_changes_while_playing(bench):
+    bench.player.play([Track(str(write_wav(bench.folder / "long.wav", 20)), "long", 20.0)])
+    await bench.until(lambda: bench.player.position > 1.2)
+    loud = bench.peak()
+    await bench.call("control", action="volume", volume=50)
+    await asyncio.sleep(1.8)
+    assert bench.peak() == pytest.approx(loud / 4, rel=0.1)
+
+
+@scenario
+async def test_queue_control(bench):
+    for name in ("a/1.wav", "a/2.wav", "b.wav"):
+        write_wav(bench.music / name, 5)
+    assert "сейчас ничего" in await bench.call("control", error=True, action="next")
+    assert await bench.call("library", query="A 2") == '["a/2.wav"]'
+    assert '"tracks": 3' in await bench.call("play", sources=["a", "b.wav"])
+    assert '"2"' in await bench.call("control", action="next")
+    assert '"paused": true' in await bench.call("control", action="pause")
+    assert not bench.player.active and "пауза" in await bench.call("status")
+    bench.player.hold()
+    bench.player.release()
+    assert bench.player._task is None  # a conversation does not end the pause
+    await bench.call("control", action="resume")
+    assert bench.player.active
+    await bench.call("control", action="next")
+    assert "ничего нет" in await bench.call("control", error=True, action="next")
+    await bench.call("control", action="stop")
+    assert not bench.player.track
+
+
+@scenario
+async def test_stop_wins_over_a_request_that_is_still_loading(bench):
+    request = asyncio.create_task(bench.call("play", error=True, sources=[bench.url + "/live"]))
+    await bench.until(lambda: bench.web.listeners)
+    bench.player.stop()
+    assert "остановил" in await request and not bench.player.track
+
+
+@scenario
+async def test_search(bench):
+    assert '"Тест FM"' in await bench.call("radio_search", query="Jazz", country="ru")
+    assert [item.get("name") or item["tag"] for item in bench.web.searches] == ["Jazz", "jazz"]
+    assert bench.web.searches[0]["countrycode"] == "RU"
+    assert "archive:album-1" in await bench.call("music_search", query='шопен") OR (x:"')
+    assert bench.web.searches[-1]["q"].startswith(
+        "(title:(шопен) OR creator:(шопен)) AND (title:(or) OR creator:(or)) AND (title:(x)")
+
+
+@scenario
+async def test_archive_item_becomes_an_ordered_queue(bench):
+    tracks = await bench.library.tracks("archive:album-1")
+    assert [track.title for track in tracks] == ["Песня 1", "Песня 2/2", "Песня 10"]
+    assert tracks[0].source.endswith("/download/album-1/c%20d.mp3") and tracks[0].seconds == 3
+
+
+@scenario
+async def test_download(bench):
+    assert await bench.call("download", source=bench.url + "/tone.mp3", name="../../Моя песня.mp3") \
+        == '{"saved": ["Моя песня.mp3"]}'
+    assert "Моя песня (2).mp3" in await bench.call("download", source=bench.url + "/tone.mp3", name="Моя песня")
+    assert "album-1/01 Песня 1.mp3" in await bench.call("download", source="archive:album-1")
+    assert len(bench.library.find_files()) == 5
+    assert "прямой эфир" in await bench.call("download", error=True, source=bench.url + "/live")
+    for bad in ("/page.html", "/nothing.mp3"):
+        await bench.call("download", error=True, source=bench.url + bad)
+    assert not list(bench.music.rglob("*.part"))
+
+
+@scenario
+async def test_nothing_outside_the_music_folder(bench):
+    write_wav(bench.folder / "secret.wav", 1)
+    (bench.music / "link.wav").symlink_to(bench.folder / "secret.wav")
+    for source in ("../secret.wav", str(bench.folder / "secret.wav"), "link.wav"):
+        with pytest.raises(MediaError, match="вне папки"):
+            await bench.library.tracks(source)
+    with pytest.raises(MediaError):  # a remote playlist that points to a local file
+        await probe(bench.url + "/evil.m3u8")
+
+
+@scenario
+async def test_mcp_protocol(bench):
+    assert (await bench.rpc("tools/list", key="wrong"))["status"] == 401
+    result = (await bench.rpc("initialize", protocolVersion="2025-06-18"))["result"]
+    assert result["protocolVersion"] == "2025-06-18" and "tools" in result["capabilities"]
+    assert (await bench.rpc("server/discover"))["error"]["code"] == -32601
+    names = [tool["name"] for tool in (await bench.rpc("tools/list"))["result"]["tools"]]
+    assert names == [tool["name"] for tool in TOOLS]
+    assert all(hasattr(MediaServer, f"tool_{name}") for name in names)
+    assert "неверные аргументы" in await bench.call("play", error=True, nonsense=1)
+    await bench.call("nonsense", error=True)
+
+
+def test_names_and_durations():
+    assert safe_name("../a/b:c?.mp3") == "a_b_c_.mp3" and safe_name("///") == "audio"
+    assert [seconds(value) for value in ("328.05", "5:28", "1:00:01", None, "?")] == [328.05, 328, 3601, 0, 0]

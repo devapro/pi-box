@@ -23,6 +23,7 @@ from pibox_voice.config import Config
 from pibox_voice.errors import VoiceError
 from pibox_voice.hermes import HermesClient
 from pibox_voice.leds import Leds
+from pibox_voice.player import Player
 
 HERE = Path(__file__).parent
 
@@ -58,8 +59,10 @@ class Bench:
                            "hermes_url": urls[1], "hermes_key": fake_hermes.KEY, "volume": 100,
                            "piper_model": "missing.onnx", "followup_seconds": 0, **settings})
         async with aiohttp.ClientSession() as http:
+            speaker = Speaker("fake", config.volume)
+            self.player = Player(speaker, 100)
             self.box = Assistant(config, wake.create(config), stt.CloudTranscriber(config, http),
-                                 HermesClient(config, http), tts.create(config, http), Speaker("fake", config.volume),
+                                 HermesClient(config, http), tts.create(config, http), speaker, self.player,
                                  Leds(-1, -1))
             microphone = asyncio.create_task(
                 Microphone("fake", config.mic_channel, config.mic_gain_db).run(self.box.on_frame))
