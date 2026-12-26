@@ -22,6 +22,7 @@ from .wake import WakeWord
 log = logging.getLogger(__name__)
 
 ASSETS = ROOT / "assets"
+BLINK_SECONDS = 0.25  # on, then the same off: two blinks a second
 TONE_LISTEN = tone((660, 0.07), (990, 0.09))
 TONE_HEARD = tone((880, 0.06))
 TONE_WAIT = tone((520, 0.05), (0, 0.07), (520, 0.05), level=0.15)
@@ -42,6 +43,7 @@ class Transcriber(Protocol):
 class Agent(Protocol):
     def ask(self, text: str, session_id: str) -> AsyncIterator[str]: ...
     async def stop(self) -> None: ...
+    async def health(self) -> dict: ...
 
 
 async def prefetch[T](source: AsyncIterator[T], size: int) -> AsyncIterator[T]:
@@ -113,7 +115,7 @@ class Assistant:
             log.info("%s -> %s", self.state.value, state.value)
             self.state = state
             # "Listening" lights up later, in _listen(): during the tone nothing is recorded yet.
-            self._leds.show(THINK if state is State.THINKING else None)
+            self._leds.show(*[THINK] if state is State.THINKING else [])
 
     def _start(self) -> None:
         self._set_state(State.LISTENING)
@@ -146,6 +148,43 @@ class Assistant:
         task = asyncio.create_task(coroutine)
         self._background.add(task)
         task.add_done_callback(self._background.discard)
+
+    # --- readiness: Hermes takes a minute or more to start, long after this service ---
+
+    async def watch_agent(self, retry_seconds: float = 1, check_seconds: float = 10) -> None:
+        """Blink both LEDs whenever Hermes does not respond. Runs until cancelled."""
+        blinking: asyncio.Task | None = None
+        try:
+            while True:
+                try:
+                    await self._agent.health()
+                except Exception as exc:  # whatever is wrong, it is not ready
+                    if not blinking:
+                        log.warning("waiting for Hermes: %s", exc)
+                        blinking = asyncio.create_task(self._blink())
+                else:
+                    if blinking:
+                        log.info("Hermes is ready")
+                        blinking.cancel()
+                        blinking = None
+                await asyncio.sleep(retry_seconds if blinking else check_seconds)
+        finally:
+            if blinking:
+                blinking.cancel()
+
+    async def _blink(self) -> None:
+        lit = False
+        try:
+            while True:
+                lit = not lit
+                self._show_idle(*[LISTEN, THINK] if lit else [])
+                await asyncio.sleep(BLINK_SECONDS)
+        finally:
+            self._show_idle()
+
+    def _show_idle(self, *active: str) -> None:
+        if self.state is State.IDLE:  # during a conversation the LEDs show its state
+            self._leds.show(*active)
 
     # --- one conversation: a question, an answer and follow-ups ---
 

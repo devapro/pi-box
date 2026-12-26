@@ -41,6 +41,8 @@ def test_only_one_is_lit(lines):
     assert lines == {23: 1, 24: 0}
     leds.show(THINK)
     assert lines == {23: 0, 24: 1}
+    leds.show(LISTEN, THINK)
+    assert lines == {23: 1, 24: 1}
     leds.close()
     assert lines == {23: 0, 24: 0, "released": True}
     leds.show(LISTEN)  # after close: ignored

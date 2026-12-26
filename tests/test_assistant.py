@@ -33,7 +33,7 @@ class Stt:
 class Agent:
     def __init__(self):
         self.deltas, self.delay, self.error = ["Первый ответ готов. ", "Второй тоже готов."], 0.0, None
-        self.asked, self.stops = [], 0
+        self.asked, self.stops, self.down = [], 0, False
 
     async def ask(self, text, session_id):
         self.asked.append((text, session_id))
@@ -45,6 +45,10 @@ class Agent:
 
     async def stop(self):
         self.stops += 1
+
+    async def health(self):
+        if self.down:
+            raise AgentUnavailable("starting")
 
 
 class Tts:
@@ -86,7 +90,8 @@ class Leds:
     def __init__(self):
         self.shown = [None]
 
-    def show(self, active):
+    def show(self, *active):
+        active = "+".join(active) or None
         if active != self.shown[-1]:
             self.shown.append(active)
 
@@ -176,6 +181,37 @@ async def test_leds_follow_the_conversation():
     await world.until(lambda: world.leds.shown[-1] == "think")
     world.box.on_button()  # cancelled: off at once
     assert world.leds.shown[-1] is None
+
+
+@scenario
+async def test_leds_blink_twice_a_second_until_hermes_is_ready():
+    world = World()
+    world.agent.down = True
+    shown, loop = world.leds.shown, asyncio.get_running_loop()
+    watching = asyncio.create_task(world.box.watch_agent(0.01, 0.01))
+    await world.until(lambda: len(shown) == 2)
+    started = loop.time()
+    await asyncio.sleep(1.1)
+    assert shown == [None, "listen+think", None, "listen+think", None, "listen+think"]
+    assert 1.0 < loop.time() - started < 1.24
+    world.box.on_button()  # a conversation takes the LEDs over
+    await world.listening()
+    await asyncio.sleep(0.6)
+    assert shown[-2:] == [None, "listen"]
+    world.box.on_button()
+    await asyncio.sleep(0.6)
+    assert "listen+think" in shown[-2:]
+    world.agent.down = False
+    await asyncio.sleep(0.1)
+    count = len(shown)
+    await asyncio.sleep(0.6)
+    assert shown[-1] is None and len(shown) == count
+    world.agent.down = True  # Hermes restarted
+    await asyncio.sleep(0.1)
+    assert shown[-1] == "listen+think"
+    watching.cancel()
+    await asyncio.sleep(0.01)
+    assert shown[-1] is None
 
 
 @scenario

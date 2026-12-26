@@ -38,9 +38,11 @@ async def run(config: Config) -> int:
             asyncio.get_running_loop().add_signal_handler(number, stop.set)
         microphone = asyncio.create_task(
             Microphone(device, config.mic_channel, config.mic_gain_db).run(assistant.on_frame))
+        watching = asyncio.create_task(assistant.watch_agent())
         stopping = asyncio.create_task(stop.wait())
         log.info("ready: device %s, wake word %r, speech engine %s", device, detector.phrase, config.tts_engine)
         await asyncio.wait([microphone, stopping], return_when=asyncio.FIRST_COMPLETED)
+        watching.cancel()
         await assistant.close()
         lamps.close()
         if microphone.done():

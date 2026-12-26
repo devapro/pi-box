@@ -1,4 +1,4 @@
-"""Two optional LEDs: "listening" and "preparing an answer". Each sits between a GPIO, a resistor and ground."""
+"""Two optional LEDs: "listening" and "preparing an answer"; both blink while Hermes is not ready. Each sits between a GPIO, a resistor and ground."""
 from __future__ import annotations
 
 import logging
@@ -30,17 +30,17 @@ class Leds:
     def ready(self) -> bool:
         return self._request is not None
 
-    def show(self, active: str | None) -> None:
-        """Light one LED and switch the other off; None switches both off."""
+    def show(self, *active: str) -> None:
+        """Light these LEDs and switch the others off."""
         if self._request is None:
             return
         try:
-            self._request.set_values({gpio: self._values[name == active] for name, gpio in self._gpios.items()})
+            self._request.set_values({gpio: self._values[name in active] for name, gpio in self._gpios.items()})
         except OSError as exc:  # an indicator must never break the conversation
             log.error("LEDs: %s", exc)
 
     def close(self) -> None:
-        self.show(None)
+        self.show()
         if self._request is not None:
             self._request.release()
             self._request = None
