@@ -1,5 +1,6 @@
 """Player, music library and MCP tools. Real: ffmpeg, HTTP, the speaker pipeline. Fake: aplay and the catalogs."""
 import asyncio
+import base64
 import contextlib
 import os
 import shutil
@@ -14,9 +15,14 @@ import pytest
 from aiohttp import web
 
 from pibox_voice.audio import Speaker
+from pibox_voice.bluetooth import Bluetooth
+from pibox_voice.camera import Camera
+from pibox_voice.errors import ToolError
 from pibox_voice.media import Library, safe_name, seconds
-from pibox_voice.media_tools import TOOLS, MediaServer
-from pibox_voice.player import MediaError, Player, Track, probe
+from pibox_voice.memory import Memory
+from pibox_voice.player import Player, Track, probe
+from pibox_voice.tools import TOOLS, ToolServer
+from pibox_voice.volume import Volume
 
 pytestmark = pytest.mark.skipif(not shutil.which("ffmpeg"), reason="needs ffmpeg")
 HERE = Path(__file__).parent
@@ -110,17 +116,22 @@ class Bench:
         site = web.TCPSite(runner, "127.0.0.1", 0)
         await site.start()
         self.url = f"http://127.0.0.1:{site._server.sockets[0].getsockname()[1]}"
-        self.player = Player(Speaker("fake", 100), 100)
+        self.speaker = Speaker("fake", 100)
+        self.player = Player(self.speaker, 100)
+        memory = Memory(self.folder / "memory.json")
+        self.bluetooth, self.shots = Bluetooth(self.speaker, memory), []
         async with aiohttp.ClientSession() as self.http:
             self.library = Library(self.music, self.http)
             self.library.radio, self.library.archive = (self.url,), self.url
-            server = MediaServer(self.player, self.library, KEY)
+            server = ToolServer(self.player, self.library, Volume(self.speaker, self.player, memory), self.bluetooth,
+                                Camera(180), self.shots.append, KEY)
             self.mcp = f"http://127.0.0.1:{await server.start(0)}/mcp"
             try:
                 yield self
             finally:
                 await server.close()
                 await self.player.close()
+                await self.bluetooth.close()
         await runner.cleanup()
 
     async def rpc(self, method: str, key: str = KEY, **params) -> dict:
@@ -214,9 +225,49 @@ async def test_volume_changes_while_playing(bench):
     bench.player.play([Track(str(write_wav(bench.folder / "long.wav", 20)), "long", 20.0)])
     await bench.until(lambda: bench.player.position > 1.2)
     loud = bench.peak()
-    await bench.call("control", action="volume", volume=50)
+    assert await bench.call("volume", target="music", level=50) == '{"all": 100, "music": 50}'
     await asyncio.sleep(1.8)
     assert bench.peak() == pytest.approx(loud / 4, rel=0.1)
+    assert await bench.call("volume", change=-50) == '{"all": 50, "music": 50}'
+    await asyncio.sleep(1.8)
+    assert bench.peak() == pytest.approx(loud / 16, rel=0.1)
+    assert '"all": 10,' in await bench.call("volume", level=0)  # it must stay audible
+    assert await bench.call("volume") == '{"all": 10, "music": 50}'
+    await bench.call("volume", error=True, level="громко")
+
+
+def test_volume_is_remembered_until_the_setting_changes(tmp_path):
+    def start(configured):
+        speaker = Speaker("fake", configured)
+        return speaker, Volume(speaker, None, Memory(tmp_path / "memory.json"))
+    speaker, volume = start(70)
+    volume.change("all", change=15)
+    assert speaker.volume == 85 and start(70)[0].volume == 85
+    assert start(40)[0].volume == 40
+    (tmp_path / "memory.json").write_text("{broken")
+    assert start(70)[0].volume == 70
+
+
+@scenario
+async def test_photo(bench):
+    result = (await bench.rpc("tools/call", name="look", arguments={"detailed": True}))["result"]
+    text, image = result["content"]
+    assert not result["isError"] and image["type"] == "image" and image["mimeType"] == "image/jpeg"
+    photo = base64.b64decode(image["data"])
+    assert photo.startswith(b"\xff\xd8")
+    for option in (b"--rotation 180", b"--width 1536 --height 864", b"--autofocus-on-capture"):
+        assert option in photo
+    assert bench.shots == [True, False]
+
+
+@scenario
+async def test_photo_without_a_camera(bench):
+    os.environ["PIBOX_FAKE_CAMERA"] = "none"
+    try:
+        assert "камера не найдена" in await bench.call("look", error=True)
+    finally:
+        del os.environ["PIBOX_FAKE_CAMERA"]
+    assert bench.shots == [True, False]
 
 
 @scenario
@@ -283,9 +334,9 @@ async def test_nothing_outside_the_music_folder(bench):
     write_wav(bench.folder / "secret.wav", 1)
     (bench.music / "link.wav").symlink_to(bench.folder / "secret.wav")
     for source in ("../secret.wav", str(bench.folder / "secret.wav"), "link.wav"):
-        with pytest.raises(MediaError, match="вне папки"):
+        with pytest.raises(ToolError, match="вне папки"):
             await bench.library.tracks(source)
-    with pytest.raises(MediaError):  # a remote playlist that points to a local file
+    with pytest.raises(ToolError):  # a remote playlist that points to a local file
         await probe(bench.url + "/evil.m3u8")
 
 
@@ -297,7 +348,7 @@ async def test_mcp_protocol(bench):
     assert (await bench.rpc("server/discover"))["error"]["code"] == -32601
     names = [tool["name"] for tool in (await bench.rpc("tools/list"))["result"]["tools"]]
     assert names == [tool["name"] for tool in TOOLS]
-    assert all(hasattr(MediaServer, f"tool_{name}") for name in names)
+    assert all(hasattr(ToolServer, f"tool_{name}") for name in names)
     assert "неверные аргументы" in await bench.call("play", error=True, nonsense=1)
     await bench.call("nonsense", error=True)
 

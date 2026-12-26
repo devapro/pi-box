@@ -26,6 +26,10 @@ class AgentUnavailable(VoiceError):
     phrase = "agent_down"
 
 
+class ToolError(Exception):
+    """A tool could not do its work. The agent gets the message as is and explains it to the user."""
+
+
 CONNECTION_ERRORS = (aiohttp.ClientConnectionError, aiohttp.ClientPayloadError, TimeoutError, OSError)
 
 

@@ -14,34 +14,41 @@ import uuid
 import aiohttp
 import numpy as np
 
-from . import button, leds, stt, tts, wake
+from . import button, camera, leds, stt, tts, wake
 from .assistant import RATE, Assistant, prefetch
 from .audio import FRAME_MS, MIC_RATE, Microphone, Speaker, find_device, tone
+from .bluetooth import Bluetooth
 from .config import Config, ConfigError, load, openrouter_model
-from .errors import CONNECTION_ERRORS, VoiceError
+from .errors import CONNECTION_ERRORS, ToolError, VoiceError
 from .hermes import HermesClient
 from .media import Library
-from .media_tools import MediaServer
+from .memory import Memory
 from .player import Player
 from .text import SentenceSplitter
+from .tools import ToolServer
+from .volume import Volume
 
 log = logging.getLogger("pibox")
 
 
 async def run(config: Config) -> int:
     device = find_device(config.audio_device)
+    memory = Memory(config.path(config.memory_file))
     speaker = Speaker(device, config.volume)
     detector = wake.create(config)
     lamps = leds.Leds(config.led_listen_gpio, config.led_think_gpio)
     player = Player(speaker, config.music_volume)
+    volume = Volume(speaker, player, memory)
+    bluetooth = Bluetooth(speaker, memory)
     async with aiohttp.ClientSession() as http:
         assistant = Assistant(config, detector, stt.CloudTranscriber(config, http), HermesClient(config, http),
                               tts.create(config, http), speaker, player, lamps)
-        media = MediaServer(player, Library(config.path(config.music_dir), http), config.hermes_key)
+        tools = ToolServer(player, Library(config.path(config.music_dir), http), volume, bluetooth,
+                           camera.Camera(config.camera_rotation), assistant.on_camera, config.hermes_key)
         try:
-            await media.start(config.media_port)
+            await tools.start(config.tools_port)
         except OSError as exc:  # the assistant works without music
-            log.error("music tools are unavailable: %s", exc)
+            log.error("music and device tools are unavailable: %s", exc)
         button.watch(config.button_gpio, assistant.on_button)
         stop = asyncio.Event()
         for number in (signal.SIGTERM, signal.SIGINT):
@@ -49,12 +56,15 @@ async def run(config: Config) -> int:
         microphone = asyncio.create_task(
             Microphone(device, config.mic_channel, config.mic_gain_db).run(assistant.on_frame))
         watching = asyncio.create_task(assistant.watch_agent())
+        following = asyncio.create_task(bluetooth.watch())
         stopping = asyncio.create_task(stop.wait())
         log.info("ready: device %s, wake word %r, speech engine %s", device, detector.phrase, config.tts_engine)
         await asyncio.wait([microphone, stopping], return_when=asyncio.FIRST_COMPLETED)
         watching.cancel()
-        await media.close()
+        following.cancel()
+        await tools.close()
         await assistant.close()
+        await bluetooth.close()
         lamps.close()
         if microphone.done():
             microphone.result()  # raises: systemd restarts the service
@@ -62,6 +72,13 @@ async def run(config: Config) -> int:
         with contextlib.suppress(asyncio.CancelledError):
             await microphone
     return 0
+
+
+def builtin_speaker(config: Config) -> Speaker:
+    """For the commands: at the volume last set by voice."""
+    speaker = Speaker(find_device(config.audio_device), config.volume)
+    Volume(speaker, None, Memory(config.path(config.memory_file)))
+    return speaker
 
 
 async def say(config: Config, text: str) -> int:
@@ -75,7 +92,7 @@ async def say(config: Config, text: str) -> int:
                     yield chunk
         try:
             await engine.prepare()
-            await Speaker(find_device(config.audio_device), config.volume).play_stream(
+            await builtin_speaker(config).play_stream(
                 prefetch(sentences(), 100), RATE)
         finally:
             await engine.close()
@@ -119,7 +136,7 @@ async def record(config: Config, seconds: float) -> bytes:
 
 
 async def test_audio(config: Config) -> int:
-    speaker = Speaker(find_device(config.audio_device), config.volume)
+    speaker = builtin_speaker(config)
     print("Динамик: должны прозвучать три ноты.")
     await speaker.play(tone((523, 0.25), (659, 0.25), (784, 0.35)))
     print("Микрофон: говорите 4 секунды...")
@@ -218,6 +235,20 @@ async def doctor(config: Config, with_audio: bool) -> int:
           + ("установлен" if config.piper_installed else "не установлен"))
     report(bool(shutil.which("ffmpeg")), "музыка и радио: ffmpeg установлен",
            "музыка и радио: нет ffmpeg, запустите ./install.sh")
+    # Both are optional, so they are reported but do not count as failures.
+    try:
+        print(f"✓ камера: {await camera.Camera().detect()}")
+    except ToolError as exc:
+        print(f"– камера: {exc}")
+    wireless = Bluetooth(Speaker("", 0), Memory(config.path(config.memory_file)))
+    try:
+        await wireless.adapter()
+        await wireless.outputs()
+        print("✓ Bluetooth работает")
+    except ToolError as exc:
+        print(f"– Bluetooth: {exc}")
+    finally:
+        await wireless.close()
 
     async with aiohttp.ClientSession() as http:
         await check_cloud(config, http, report)

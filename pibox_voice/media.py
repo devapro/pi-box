@@ -10,7 +10,8 @@ from urllib.parse import quote, unquote, urlsplit
 
 import aiohttp
 
-from .player import MediaError, Track, is_url, probe
+from .errors import ToolError
+from .player import Track, is_url, probe
 
 log = logging.getLogger(__name__)
 
@@ -63,10 +64,10 @@ class Library:
             async with self._http.get(url, params=params, headers=AGENT,
                                       timeout=aiohttp.ClientTimeout(total=15)) as response:
                 if response.status != 200:
-                    raise MediaError(f"каталог ответил HTTP {response.status}")
+                    raise ToolError(f"каталог ответил HTTP {response.status}")
                 return await response.json(content_type=None)
         except (*NETWORK_ERRORS, ValueError) as exc:  # ValueError: not JSON
-            raise MediaError(f"каталог недоступен: {exc!r}") from exc
+            raise ToolError(f"каталог недоступен: {exc!r}") from exc
 
     async def find_radio(self, query: str, country: str = "", limit: int = 8) -> list[dict]:
         """By name first, then by genre."""
@@ -79,7 +80,7 @@ class Library:
                 found = await asyncio.gather(*(self._json(f"{server}/json/stations/search", common | search)
                                                for search in searches))
                 break
-            except MediaError:
+            except ToolError:
                 if attempt == len(self.radio):
                     raise
         stations = {station["url_resolved"] or station["url"]: station for part in found for station in part}
@@ -91,7 +92,7 @@ class Library:
         # Every word in the title or the author: descriptions mention everything.
         text = " AND ".join(f"(title:({word}) OR creator:({word}))" for word in words(query).split())
         if not text:
-            raise MediaError("пустой запрос")
+            raise ToolError("пустой запрос")
         # Items with restricted access can only be borrowed in a browser.
         found = await self._json(f"{self.archive}/advancedsearch.php", {
             "q": f"{text} AND mediatype:audio AND NOT access-restricted-item:true",
@@ -130,7 +131,7 @@ class Library:
             async with self._http.get(url, headers=AGENT, timeout=aiohttp.ClientTimeout(total=15)) as response:
                 text = (await response.content.read(65536)).decode(errors="replace")
         except NETWORK_ERRORS as exc:
-            raise MediaError(f"не удалось открыть плейлист: {exc!r}") from exc
+            raise ToolError(f"не удалось открыть плейлист: {exc!r}") from exc
         for line in text.splitlines():
             line = re.sub(r"^File\d+=", "", line.strip())
             if is_url(line):
@@ -139,7 +140,7 @@ class Library:
 
     async def _archive_tracks(self, identifier: str) -> list[Track]:
         if not re.fullmatch(r"[\w.-]+", identifier):
-            raise MediaError(f"неверный идентификатор archive.org: {identifier}")
+            raise ToolError(f"неверный идентификатор archive.org: {identifier}")
         item = await self._json(f"{self.archive}/metadata/{identifier}")
         files = [file for file in item.get("files", []) if file["name"].lower().endswith(".mp3")]
         # The same recording may be there in several qualities; keep one set.
@@ -148,7 +149,7 @@ class Library:
                 files = chosen
                 break
         if not files:
-            raise MediaError("в этой записи нет mp3")
+            raise ToolError("в этой записи нет mp3")
         files.sort(key=lambda file: (number(file.get("track")), file["name"]))
         base = f"{self.archive}/download/{identifier}/"
         return [Track(base + quote(file["name"]), file.get("title") or Path(file["name"]).stem,
@@ -159,7 +160,7 @@ class Library:
         root = self.folder.resolve()
         path = (root / name).resolve()
         if not path.is_relative_to(root):
-            raise MediaError("файл вне папки с музыкой")
+            raise ToolError("файл вне папки с музыкой")
         return path
 
     def _local_tracks(self, name: str) -> list[Track]:
@@ -169,9 +170,9 @@ class Library:
         elif path.is_file():
             files = [path]
         else:
-            raise MediaError(f"нет такого файла в папке с музыкой: {name}")
+            raise ToolError(f"нет такого файла в папке с музыкой: {name}")
         if not files:
-            raise MediaError("в папке нет музыки")
+            raise ToolError("в папке нет музыки")
         return [Track(str(file), file.stem, 0.0) for file in files]
 
     # --- download ---
@@ -179,10 +180,10 @@ class Library:
     async def download(self, source: str, name: str = "") -> list[str]:
         """Save a file or a whole archive.org item. Returns names relative to the music folder."""
         if not is_url(source) and not source.startswith("archive:"):
-            raise MediaError("скачать можно только адрес http или archive:")
+            raise ToolError("скачать можно только адрес http или archive:")
         tracks = await self.tracks(source)
         if tracks[0].live:
-            raise MediaError("это прямой эфир, у него нет конца: его можно только слушать")
+            raise ToolError("это прямой эфир, у него нет конца: его можно только слушать")
         folder, saved = self.folder, []
         if len(tracks) > 1:
             folder = self._inside(safe_name(name or source.removeprefix("archive:")))
@@ -201,21 +202,21 @@ class Library:
             async with self._http.get(url, headers=AGENT, timeout=aiohttp.ClientTimeout(
                     total=None, sock_connect=15, sock_read=60)) as response:
                 if response.status != 200:
-                    raise MediaError(f"сервер ответил HTTP {response.status}")
+                    raise ToolError(f"сервер ответил HTTP {response.status}")
                 if suffix not in AUDIO:
                     suffix = {"audio/mpeg": ".mp3", "audio/ogg": ".ogg", "audio/flac": ".flac", "audio/mp4": ".m4a",
                               "audio/x-m4a": ".m4a", "audio/aac": ".aac", "audio/wav": ".wav",
                               "audio/x-wav": ".wav"}.get(response.content_type, "")
                 if not suffix:
-                    raise MediaError(f"это не аудиофайл ({response.content_type})")
+                    raise ToolError(f"это не аудиофайл ({response.content_type})")
                 size = 0
                 with temp.open("wb") as output:
                     async for chunk in response.content.iter_chunked(2**18):
                         size += len(chunk)
                         if size > MAX_FILE:
-                            raise MediaError("файл больше 500 МБ")
+                            raise ToolError("файл больше 500 МБ")
                         if shutil.disk_usage(folder).free < MIN_FREE:
-                            raise MediaError("на карте осталось меньше 1 ГБ")
+                            raise ToolError("на карте осталось меньше 1 ГБ")
                         await asyncio.to_thread(output.write, chunk)
             await probe(str(temp.resolve()))
             target = folder / (stem + suffix)
@@ -226,8 +227,8 @@ class Library:
             temp.rename(target)
             return target
         except NETWORK_ERRORS as exc:
-            raise MediaError(f"скачивание прервалось: {exc!r}") from exc
+            raise ToolError(f"скачивание прервалось: {exc!r}") from exc
         except OSError as exc:
-            raise MediaError(f"не удалось записать файл: {exc.strerror or exc}") from exc
+            raise ToolError(f"не удалось записать файл: {exc.strerror or exc}") from exc
         finally:
             temp.unlink(missing_ok=True)

@@ -27,6 +27,7 @@ BLINK_SECONDS = 0.25  # on, then the same off: two blinks a second
 TONE_LISTEN = tone((660, 0.07), (990, 0.09))
 TONE_HEARD = tone((880, 0.06))
 TONE_WAIT = tone((520, 0.05), (0, 0.07), (520, 0.05), level=0.15)
+TONE_PHOTO = tone((1800, 0.03), (0, 0.04), (1300, 0.05))
 TONE_NOTHING = tone((440, 0.08), (330, 0.10), level=0.2)
 
 
@@ -189,6 +190,15 @@ class Assistant:
     def _show_idle(self, *active: str) -> None:
         if self.state is State.IDLE:  # during a conversation the LEDs show its state
             self._leds.show(*active)
+
+    def on_camera(self, active: bool) -> None:
+        """Every photo is announced: both LEDs are lit meanwhile, and a click sounds if the speaker is free."""
+        if active:
+            self._leds.show(LISTEN, THINK)
+            if not self._speaker.busy:
+                self._spawn(self._speaker.play(TONE_PHOTO))
+        else:
+            self._leds.show(*{State.THINKING: [THINK], State.LISTENING: [LISTEN]}.get(self.state, []))
 
     # --- one conversation: a question, an answer and follow-ups ---
 

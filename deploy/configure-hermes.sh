@@ -63,7 +63,7 @@ settings=(
     approvals.timeout 15
     approvals.unattended_mode deny
     approvals.cron_mode deny
-    # The player lives in the voice service (pibox_voice/media_tools.py). Hermes fills in the key itself.
+    # Music, volume, Bluetooth and the camera live in the voice service (pibox_voice/tools.py). Hermes fills in the key itself.
     mcp_servers.pibox.url http://127.0.0.1:8650/mcp
     mcp_servers.pibox.headers '{"Authorization":"Bearer ${API_SERVER_KEY}"}'
     mcp_servers.pibox.timeout 60

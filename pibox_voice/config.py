@@ -93,6 +93,7 @@ class Config:
     button_gpio: int = setting("BUTTON_GPIO", 17, number(int, -1, 27))
     led_listen_gpio: int = setting("LED_LISTEN_GPIO", 23, number(int, -1, 27))
     led_think_gpio: int = setting("LED_THINK_GPIO", 24, number(int, -1, 27))
+    camera_rotation: int = setting("CAMERA_ROTATION", 0, lambda value: int(choice("0", "180")(value)))
     audio_device: str = setting("AUDIO_DEVICE", "")
     dashboard_access: str = setting("DASHBOARD_ACCESS", "ssh", choice("ssh", "network"))
     dashboard_password: str = setting("DASHBOARD_PASSWORD", "", secret=True)
@@ -106,7 +107,8 @@ class Config:
     waiting_tone_seconds: float = 4.0
     tail_seconds: float = 0.15
     # Also written in deploy/: configure-hermes.sh, pibox.service and install.sh.
-    media_port: int = 8650
+    tools_port: int = 8650
+    memory_file: str = "/var/lib/pibox/memory.json"
     music_dir: str = "~/pibox-workspace/music"
 
     def check(self) -> None:

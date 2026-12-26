@@ -14,6 +14,8 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from .errors import ToolError
+
 log = logging.getLogger(__name__)
 
 RATE = 48000
@@ -21,10 +23,6 @@ CHUNK_BYTES = RATE // 10 * 2  # 100 ms of mono s16
 # A remote playlist must not make ffmpeg open local files.
 REMOTE = ["-protocol_whitelist", "http,https,httpproxy,tcp,tls,crypto", "-rw_timeout", "15000000"]
 LOCAL = ["-protocol_whitelist", "file"]
-
-
-class MediaError(Exception):
-    """The agent gets the message as is and explains it to the user."""
 
 
 @dataclass(frozen=True)
@@ -47,18 +45,18 @@ def ffmpeg_input(source: str) -> list[str]:
 
 
 async def probe(source: str, timeout: float = 20) -> tuple[float | None, dict[str, str]]:
-    """Duration (None for a live stream) and tags. Raises MediaError if there is no sound in it."""
+    """Duration (None for a live stream) and tags. Raises ToolError if there is no sound in it."""
     try:
         process = await asyncio.create_subprocess_exec(
             "ffprobe", "-v", "error", "-show_entries", "format=duration:format_tags:stream=codec_type",
             "-of", "json", *ffmpeg_input(source),
             stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
     except FileNotFoundError:
-        raise MediaError("не установлен ffmpeg, нужно запустить ./install.sh") from None
+        raise ToolError("не установлен ffmpeg, нужно запустить ./install.sh") from None
     try:
         output, error = await asyncio.wait_for(process.communicate(), timeout)
     except TimeoutError:
-        raise MediaError("источник не отвечает") from None
+        raise ToolError("источник не отвечает") from None
     finally:
         if process.returncode is None:
             process.kill()
@@ -66,7 +64,7 @@ async def probe(source: str, timeout: float = 20) -> tuple[float | None, dict[st
     found = json.loads(output or b"{}")
     if process.returncode or not any(item.get("codec_type") == "audio" for item in found.get("streams", [])):
         detail = error.decode(errors="replace").strip().splitlines()
-        raise MediaError("не удалось открыть как звук" + (f": {detail[-1][-200:]}" if detail else ""))
+        raise ToolError("не удалось открыть как звук" + (f": {detail[-1][-200:]}" if detail else ""))
     info = found.get("format", {})
     seconds = float(info["duration"]) if "duration" in info else None
     return seconds, {key.lower(): value for key, value in info.get("tags", {}).items()}

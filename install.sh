@@ -228,6 +228,22 @@ configure_board() {
     fi
 }
 
+configure_devices() {
+    step "Bluetooth и камера"
+    apt_install bluez bluez-alsa-utils rfkill
+    # Only playing to speakers. Without this the board would also offer itself as a speaker.
+    # keep-alive: an answer consists of several sounds, and the speaker must not fall asleep between them.
+    sudo mkdir -p /etc/systemd/system/bluealsa.service.d
+    printf '[Service]\nExecStart=\nExecStart=/usr/bin/bluealsa -S --keep-alive=5 -p a2dp-source\n' \
+        | sudo tee /etc/systemd/system/bluealsa.service.d/pibox.conf > /dev/null
+    sudo systemctl daemon-reload
+    sudo systemctl disable --quiet --now bluealsa-aplay.service || true
+    sudo rfkill unblock bluetooth || info "Bluetooth не включился, проверка: rfkill list"
+    sudo systemctl enable --quiet bluetooth.service bluealsa.service || true
+    sudo systemctl restart bluealsa.service || info "Звук по Bluetooth не запустился: journalctl -u bluealsa"
+    command -v rpicam-still > /dev/null || apt_install rpicam-apps-lite
+}
+
 install_services() {
     step "Сервисы"
     local unit
@@ -241,7 +257,7 @@ install_services() {
         info "Режим --test: файлы сервисов подготовлены в .state, но не установлены"
         return 0
     fi
-    sudo usermod -aG audio,gpio "$(id -un)"
+    sudo usermod -aG audio,gpio,video "$(id -un)"
     sudo systemctl daemon-reload
     sudo systemctl enable --quiet "${UNITS[@]}"
     if [ "$NEED_REBOOT" = false ]; then
@@ -278,6 +294,9 @@ install_voice
 install_hermes
 install_browser
 configure
-[ "$TEST" = true ] || configure_board
+if [ "$TEST" = false ]; then
+    configure_board
+    configure_devices
+fi
 install_services
 finish

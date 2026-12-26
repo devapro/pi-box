@@ -12,7 +12,7 @@ usage() {
   status          состояние сервисов и память
   logs [ИМЯ]      журнал голосового сервиса, hermes или dashboard (выход: Ctrl+C)
   restart         применить изменения .env и перезапустить
-  doctor          проверить звук, микрофон, ключ, Hermes и память
+  doctor          проверить звук, микрофон, ключ, Hermes, камеру, Bluetooth и память
   test-audio      проиграть ноты, записать и воспроизвести голос
   test-leds       зажечь светодиоды по очереди
   say "текст"     произнести текст
@@ -140,6 +140,7 @@ case "$command" in
     uninstall)
         for unit in "${UNITS[@]}" "$DASHBOARD_UNIT"; do sudo systemctl disable --now "$unit" 2>/dev/null || true; done
         for unit in "${UNITS[@]}" "$DASHBOARD_UNIT"; do sudo rm -f "/etc/systemd/system/${unit:?}"; done
+        sudo rm -rf /etc/systemd/system/bluealsa.service.d/pibox.conf /var/lib/pibox
         sudo systemctl daemon-reload
         if [ -f /boot/firmware/config.txt ]; then
             temp="$(mktemp)"

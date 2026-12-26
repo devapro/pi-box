@@ -1,11 +1,11 @@
 [Unit]
 Description=pi-box: voice assistant
-Wants=pibox-hermes.service
-After=pibox-hermes.service sound.target
+Wants=pibox-hermes.service bluetooth.service bluealsa.service
+After=pibox-hermes.service sound.target bluetooth.service bluealsa.service
 
 [Service]
 User=@USER@
-SupplementaryGroups=audio gpio
+SupplementaryGroups=audio gpio video
 WorkingDirectory=@ROOT@
 Environment=PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 MALLOC_ARENA_MAX=2 OPENBLAS_NUM_THREADS=1
 ExecStart=@ROOT@/.venv/bin/python -m pibox_voice run
@@ -22,6 +22,9 @@ NoNewPrivileges=yes
 ProtectSystem=strict
 ProtectHome=read-only
 ReadWritePaths=@WORKSPACE@/music
+# /var/lib/pibox: the volume and the Bluetooth speaker chosen by voice
+StateDirectory=pibox
+StateDirectoryMode=0700
 PrivateTmp=yes
 
 [Install]

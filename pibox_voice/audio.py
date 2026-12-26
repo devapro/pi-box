@@ -73,13 +73,17 @@ class SpeakerConverter:
 
     def __init__(self, rate: int, volume: int = 100) -> None:
         self._step = rate / HW_RATE
-        self._gain = (volume / 100) ** 2 * 65536  # squared: closer to perceived loudness
+        self.volume = volume  # may change while the stream plays
+        self._gain = self._target()
         self._position = 0.0
         self._last = 0.0
         self._carry = b""
         # Linear interpolation leaves images above the source band; filter them out.
         self._kernel = _lowpass(33, rate * 0.46, HW_RATE)
         self._history = np.zeros(len(self._kernel) - 1, np.float32)
+
+    def _target(self) -> float:
+        return (self.volume / 100) ** 2 * 65536  # squared: closer to perceived loudness
 
     def convert(self, data: bytes) -> bytes:
         data = self._carry + data
@@ -97,7 +101,10 @@ class SpeakerConverter:
         signal = np.concatenate([self._history, output])
         self._history = signal[-(len(self._kernel) - 1):]
         filtered = np.convolve(signal, self._kernel, "valid")
-        mono = np.clip(filtered * self._gain, -(2**31), 2**31 - 256).astype("<i4")
+        gain, self._gain = self._gain, self._target()
+        if gain != self._gain:
+            gain = np.linspace(gain, self._gain, len(filtered))  # a sudden step would click
+        mono = np.clip(filtered * gain, -(2**31), 2**31 - 256).astype("<i4")
         return np.repeat(mono, 2).tobytes()
 
 
@@ -151,18 +158,41 @@ class Microphone:
 
 
 class Speaker:
-    """Plays PCM through a fresh aplay per utterance, so that stop() can simply kill it."""
+    """Plays PCM through a fresh aplay per utterance, so that stop() can simply kill it.
+
+    The sound goes to the built-in amplifier or to a Bluetooth speaker. The output may change in the
+    middle of a stream, and if the Bluetooth one fails, the rest is played by the amplifier.
+    """
 
     LEAD_FRAMES = 3  # the driver enables the amplifier 5 ms after the stream starts
     TAIL_FRAMES = 8  # and mutes it at once on stop
+    WIRELESS_LEAD_FRAMES = 15  # a Bluetooth speaker needs longer to wake up
+    WIRELESS_TAIL_SECONDS = 0.3  # and still plays its own buffer after aplay has finished
 
     def __init__(self, device: str, volume: int) -> None:
-        self._device, self._volume = device, volume
+        self._builtin = self._device = device
+        self.volume = volume
         self._lock = asyncio.Lock()
         self._process: asyncio.subprocess.Process | None = None
+        self._moving = False  # aplay was killed to continue on another output
+
+    @property
+    def busy(self) -> bool:
+        return self._lock.locked()
+
+    def route(self, device: str | None) -> None:
+        """Send the sound to another ALSA device, None is the built-in amplifier. Works during playback."""
+        device = device or self._builtin
+        if device != self._device:
+            log.info("sound output: %s", "built-in" if device == self._builtin else "bluetooth")
+            self._device = device
+            if self._process:
+                self._moving = True
+                _kill(self._process)
 
     def stop(self) -> None:
         """Silence immediately. After SIGKILL the kernel drops the queued samples."""
+        self._moving = False
         if self._process:
             _kill(self._process)
 
@@ -180,16 +210,26 @@ class Speaker:
         async with self._lock:
             if on_start:
                 on_start()
-            await self._play(first, chunks, rate)
+            source = _Source(first, chunks)
+            converter = SpeakerConverter(rate, self.volume)
+            try:
+                while not await self._play(source, converter, rate):
+                    pass
+            finally:
+                await source.close()
 
-    async def _play(self, first: bytes, chunks: AsyncIterator[bytes], rate: int) -> None:
-        converter = SpeakerConverter(rate, self._volume)
+    async def _play(self, source: _Source, converter: SpeakerConverter, rate: int) -> bool:
+        """Play on the current output. False: go on with the rest on another one."""
+        device, self._moving = self._device, False
+        wireless = device != self._builtin
         silence = bytes(HW_FRAME_BYTES)
         process = self._process = await asyncio.create_subprocess_exec(
-            "aplay", "-q", "-D", self._device, "-t", "raw", "-f", "S32_LE", "-c", "2", "-r", str(HW_RATE),
+            "aplay", "-q", "-D", device, "-t", "raw", "-f", "S32_LE", "-c", "2", "-r", str(HW_RATE),
             "--period-time=20000", "--buffer-time=200000",
             stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.PIPE)
-        pending: asyncio.Future | None = None
+        if self._device != device:  # route() was called while aplay was starting
+            self._moving = True
+            _kill(process)
         try:
             pipe = process.stdin.transport.get_extra_info("pipe")
             with contextlib.suppress(OSError):
@@ -200,31 +240,63 @@ class Speaker:
                 process.stdin.write(data)
                 await process.stdin.drain()
 
-            await write(silence * self.LEAD_FRAMES)
-            chunk: bytes | None = first
+            await write(silence * (self.WIRELESS_LEAD_FRAMES if wireless else self.LEAD_FRAMES))
             step = rate // 10 * 2  # 100 ms
-            while chunk is not None:
-                for start in range(0, len(chunk), step):
-                    await write(converter.convert(chunk[start:start + step]))
-                pending = asyncio.ensure_future(anext(chunks, None))
-                while not pending.done():
+            while True:
+                while not source.next.done():
                     # Let ready data win over silence; drain() paces this loop at real time.
-                    await asyncio.wait([pending], timeout=0.005)
-                    if not pending.done():
+                    await asyncio.wait([source.next], timeout=0.005)
+                    if not source.next.done():
                         await write(silence)
-                chunk = pending.result()
+                if source.next.result() is None:
+                    break
+                while part := source.rest(step):
+                    converter.volume = self.volume
+                    await write(converter.convert(part))
+                    source.advance(step)
             await write(silence * self.TAIL_FRAMES)
             process.stdin.close()
             await process.wait()
         except (BrokenPipeError, ConnectionResetError):
             await process.wait()  # aplay died; the reason is logged below
         finally:
-            if pending and not pending.done():
-                pending.cancel()
-                await asyncio.wait([pending])
             _kill(process)
             await asyncio.shield(process.wait())
             self._process = None
+        if self._moving:
+            return False
         if process.returncode not in (0, -9):  # -9 is our own stop()
             error = (await process.stderr.read()).decode(errors="replace").strip()
             log.error("aplay failed: %s", error or process.returncode)
+            if wireless:
+                if self._device == device:
+                    self._device = self._builtin
+                return False
+        elif wireless and process.returncode == 0:
+            await asyncio.sleep(self.WIRELESS_TAIL_SECONDS)
+        return True
+
+
+class _Source:
+    """The chunks of one stream and how much of the current one has been played."""
+
+    def __init__(self, first: bytes, chunks: AsyncIterator[bytes]) -> None:
+        self._chunks, self._position = chunks, 0
+        self.next: asyncio.Future = asyncio.get_running_loop().create_future()  # the current chunk; None is the end
+        self.next.set_result(first)
+
+    def rest(self, size: int) -> bytes:
+        """The next part of the current chunk. Empty: the chunk is over and `next` waits for another."""
+        part = self.next.result()[self._position:self._position + size]
+        if not part:
+            self._position = 0
+            self.next = asyncio.ensure_future(anext(self._chunks, None))
+        return part
+
+    def advance(self, size: int) -> None:
+        self._position += size
+
+    async def close(self) -> None:
+        if not self.next.done():
+            self.next.cancel()
+            await asyncio.wait([self.next])
