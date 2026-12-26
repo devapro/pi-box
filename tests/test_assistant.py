@@ -370,3 +370,17 @@ async def test_music_waits_for_the_conversation_and_skips_the_followup():
     world.box.on_button()  # the button stops everything
     assert not world.player.track
     await world.box.close()
+
+
+@scenario
+async def test_every_phrase_is_counted_for_confirmations():
+    world = World(followup_seconds=5)
+    world.box.on_button()
+    await world.say(1)
+    await world.listening(2)
+    assert world.box.heard == (1, "Вопрос")
+    world.stt.text = "Подтверждаю"
+    await world.say(2)
+    await world.listening(3)
+    assert world.box.heard == (2, "Подтверждаю")
+    await world.box.close()

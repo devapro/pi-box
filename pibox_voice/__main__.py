@@ -21,6 +21,7 @@ from .bluetooth import Bluetooth
 from .config import Config, ConfigError, load, openrouter_model
 from .errors import CONNECTION_ERRORS, ToolError, VoiceError
 from .hermes import HermesClient
+from .home import Home
 from .media import Library
 from .memory import Memory
 from .player import Player
@@ -43,8 +44,10 @@ async def run(config: Config) -> int:
     async with aiohttp.ClientSession() as http:
         assistant = Assistant(config, detector, stt.CloudTranscriber(config, http), HermesClient(config, http),
                               tts.create(config, http), speaker, player, lamps)
+        home = Home(http, config.tuya_url, config.tuya_api_key, config.tuya_allow_risky,
+                    lambda: assistant.heard) if config.tuya_api_key else None
         tools = ToolServer(player, Library(config.path(config.music_dir), http), volume, bluetooth,
-                           camera.Camera(config.camera_rotation), assistant.on_camera, config.hermes_key)
+                           camera.Camera(config.camera_rotation), assistant.on_camera, config.hermes_key, home)
         try:
             await tools.start(config.tools_port)
         except OSError as exc:  # the assistant works without music
@@ -252,6 +255,16 @@ async def doctor(config: Config, with_audio: bool) -> int:
 
     async with aiohttp.ClientSession() as http:
         await check_cloud(config, http, report)
+        if config.tuya_api_key:
+            home = Home(http, config.tuya_url, config.tuya_api_key, config.tuya_allow_risky, lambda: (0, ""))
+            try:
+                devices = await home.devices()
+                report(True, f"умный дом Tuya: устройств {len(devices)}", "")
+                for item in devices:
+                    note = item.get("control", "") + ("" if item.get("online", True) else " (не в сети)")
+                    print(f"    {item.get('room') or 'без комнаты'}: {item.get('name', '')}" + (f" – {note.strip()}" if note else ""))
+            except ToolError as exc:
+                report(False, "", f"умный дом: {exc}")
         try:
             features = (await HermesClient(config, http).health()).get("features", {})
             report(bool(features.get("run_submission") and features.get("run_stop")),

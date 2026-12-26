@@ -8,6 +8,11 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 SOUND_GPIO = (16, 18, 19, 20, 21)  # amplifier switch and I2S, claimed by the kernel driver
 
+TUYA_HOSTS = {  # by the first letters of the key
+    "AY": "https://openapi.tuyacn.com", "AZ": "https://openapi.tuyaus.com", "EU": "https://openapi.tuyaeu.com",
+    "IN": "https://openapi.tuyain.com", "UE": "https://openapi-ueaz.tuyaus.com",
+    "WE": "https://openapi-weaz.tuyaeu.com", "SG": "https://openapi-sg.iotbing.com"}
+
 
 class ConfigError(Exception):
     """A setting is missing or invalid. The message is shown to the user as is."""
@@ -95,6 +100,9 @@ class Config:
     led_think_gpio: int = setting("LED_THINK_GPIO", 24, number(int, -1, 27))
     camera_rotation: int = setting("CAMERA_ROTATION", 0, lambda value: int(choice("0", "180")(value)))
     audio_device: str = setting("AUDIO_DEVICE", "")
+    tuya_api_key: str = setting("TUYA_API_KEY", "", secret=True)
+    tuya_base_url: str = setting("TUYA_BASE_URL", "")
+    tuya_allow_risky: str = setting("TUYA_ALLOW_RISKY", "")
     dashboard_access: str = setting("DASHBOARD_ACCESS", "ssh", choice("ssh", "network"))
     dashboard_password: str = setting("DASHBOARD_PASSWORD", "", secret=True)
     hermes_url: str = setting("HERMES_URL", "http://127.0.0.1:8642")
@@ -121,6 +129,13 @@ class Config:
                 raise ConfigError(f"В .env не заполнен {name}, он нужен для {', '.join(needed_by)}")
             if any(char.isspace() for char in key):
                 raise ConfigError(f"В {name} есть пробелы. Проверьте .env")
+        if self.tuya_api_key:
+            if not self.tuya_api_key.startswith("sk-") or any(char.isspace() for char in self.tuya_api_key):
+                raise ConfigError("TUYA_API_KEY должен начинаться с sk- и быть без пробелов. Access ID и Access Secret "
+                                  "из кабинета разработчика Tuya не подходят")
+            if not self.tuya_url.startswith("https://"):
+                raise ConfigError("По ключу TUYA_API_KEY не удалось определить регион. Укажите в TUYA_BASE_URL адрес, "
+                                  "например https://openapi.tuyaeu.com")
         if self.dashboard_access == "network":
             password = self.dashboard_password
             if len(password) < 10:
@@ -141,6 +156,10 @@ class Config:
         if self.stt_provider == "openrouter":
             return self.openrouter_base_url, self.openrouter_api_key, openrouter_model(self.stt_model)
         return self.openai_base_url, self.openai_api_key, self.stt_model
+
+    @property
+    def tuya_url(self) -> str:
+        return self.tuya_base_url or TUYA_HOSTS.get(self.tuya_api_key[3:5].upper(), "")
 
     def path(self, value: str) -> Path:
         path = Path(value).expanduser()

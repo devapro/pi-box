@@ -45,7 +45,8 @@ def test_bad_values_name_the_setting(tmp_path, line):
 
 
 def test_secrets_are_not_in_repr(tmp_path):
-    assert "sk-secret" not in repr(load(write(tmp_path, "OPENAI_API_KEY=sk-secret"), {"HERMES_API_KEY": "sk-secret"}))
+    assert "sk-secret" not in repr(load(write(tmp_path, "OPENAI_API_KEY=sk-secret\nTUYA_API_KEY=sk-secret"),
+                                        {"HERMES_API_KEY": "sk-secret"}))
 
 
 def test_example_file_is_valid_and_lists_defaults():
@@ -93,3 +94,18 @@ def test_dashboard_on_network_needs_a_password(tmp_path, password, problem):
     else:
         config.check()
         assert config.dashboard_password == password
+
+
+@pytest.mark.parametrize("lines, url", [
+    ("TUYA_API_KEY=sk-EU12", "https://openapi.tuyaeu.com"), ("TUYA_API_KEY=sk-WE12", "https://openapi-weaz.tuyaeu.com"),
+    ("TUYA_API_KEY=sk-XX12", None), ("TUYA_API_KEY=abcdef", None),
+    ("TUYA_API_KEY=sk-XX12\nTUYA_BASE_URL=https://openapi.tuyaeu.com", "https://openapi.tuyaeu.com"),
+    ("TUYA_API_KEY=sk-EU12\nTUYA_BASE_URL=http://openapi.tuyaeu.com", None)])
+def test_tuya_key_selects_the_region(tmp_path, lines, url):
+    config = load(write(tmp_path, "OPENAI_API_KEY=a\n" + lines), {})
+    if url:
+        config.check()
+        assert config.tuya_url == url
+    else:
+        with pytest.raises(ConfigError, match="TUYA"):
+            config.check()

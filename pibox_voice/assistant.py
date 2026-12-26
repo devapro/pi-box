@@ -90,6 +90,7 @@ class Assistant:
         self._muted_until = 0.0
         self._session_id = ""
         self._last_turn = float("-inf")
+        self.heard = (0, "")  # number and text of the last question: a risky action needs the user's own words
 
     # --- inputs: both run in the event loop and never block ---
 
@@ -214,6 +215,7 @@ class Assistant:
                     await self._speaker.play(TONE_NOTHING)
                     return
                 log.info("question: %d characters", len(text))
+                self.heard = (self.heard[0] + 1, text)
                 await self._answer(text)
                 # Music must not wait for a follow-up that rarely comes.
                 wait = 0 if self._player.active else self._config.followup_seconds

@@ -1,5 +1,5 @@
-"""Music, volume, Bluetooth and the camera as tools for Hermes: a minimal MCP server (stateless Streamable
-HTTP, JSON answers).
+"""Music, volume, Bluetooth, the camera and the smart home as tools for Hermes: a minimal MCP server (stateless
+Streamable HTTP, JSON answers).
 
 It lives in this process because only this process may open the sound card. Stateless means
 that Hermes does not notice when the voice service restarts.
@@ -19,6 +19,7 @@ from aiohttp import web
 from .bluetooth import Bluetooth
 from .camera import Camera
 from .errors import ToolError
+from .home import MAX_DEVICES, Home
 from .media import MAX_TRACKS, Library
 from .player import Player, is_url, probe
 from .volume import Volume
@@ -76,14 +77,33 @@ TOOLS = [
          "спрашивает о том, что перед камерой. Каждый вызов – новый снимок.",
          detailed={"type": "boolean", "description": "крупнее, чтобы прочитать мелкий текст"}),
 ]
+IDS = {"type": "array", "items": {"type": "string"}, "minItems": 1, "maxItems": MAX_DEVICES,
+       "description": "id из home_devices"}
+HOME_TOOLS = [  # offered only with TUYA_API_KEY
+    tool("home_devices", "Устройства умного дома: id, название, комната, тип. Вызови перед управлением, если id ещё "
+         "не знаешь. Если подходит несколько и непонятно, какое нужно, переспроси."),
+    tool("home_state", "Состояние устройств умного дома, показания датчиков и свойства, которые можно менять.",
+         ("devices",), devices=IDS),
+    tool("home_control", "Управлять устройствами умного дома. Одно действие сразу для всех указанных устройств.",
+         ("devices", "action"), devices=IDS,
+         action=text("on, off – включить, выключить; brightness, color_temperature – яркость и белый оттенок (0 – "
+                     "тёплый, 100 – холодный) в процентах; temperature – температура в градусах; open, close, stop – "
+                     "шторы; set – любое другое свойство из home_state: режим, скорость, отдельная клавиша",
+                     enum=["on", "off", "brightness", "color_temperature", "temperature", "open", "close", "stop",
+                           "set"]),
+         value=text("новое значение для brightness, color_temperature, temperature и set"),
+         change={"type": "number", "description": "вместо value: на сколько изменить, например -2 градуса; «поярче» – 20"},
+         property=text("код свойства для set, например mode")),
+]
 
 
 class ToolServer:
     def __init__(self, player: Player, library: Library, volume: Volume, bluetooth: Bluetooth, camera: Camera,
-                 on_camera: Callable[[bool], None], key: str) -> None:
+                 on_camera: Callable[[bool], None], key: str, home: Home | None = None) -> None:
         self._player, self._library, self._volume = player, library, volume
         self._bluetooth, self._camera, self._on_camera = bluetooth, camera, on_camera
-        self._key = key
+        self._key, self._home = key, home
+        self._tools = TOOLS + HOME_TOOLS if home else TOOLS
         self._downloads: dict[str, asyncio.Task] = {}
         self._runner: web.AppRunner | None = None
 
@@ -128,7 +148,7 @@ class ToolServer:
             case "ping":
                 answer["result"] = {}
             case "tools/list":
-                answer["result"] = {"tools": TOOLS}
+                answer["result"] = {"tools": self._tools}
             case "tools/call":
                 answer["result"] = await self._call(params.get("name", ""), params.get("arguments") or {})
             case _:
@@ -138,7 +158,7 @@ class ToolServer:
     async def _call(self, name: str, arguments: dict) -> dict:
         failed = True
         try:
-            if name not in {item["name"] for item in TOOLS}:
+            if name not in {item["name"] for item in self._tools}:
                 raise ToolError(f"нет инструмента {name}")
             result = await getattr(self, f"tool_{name}")(**arguments)
             failed = False
@@ -268,6 +288,16 @@ class ToolServer:
             return await self._camera.photo(detailed)
         finally:
             self._on_camera(False)
+
+    async def tool_home_devices(self) -> list | str:
+        return await self._home.devices() or "в аккаунте Tuya нет устройств"
+
+    async def tool_home_state(self, devices: list[str]) -> list:
+        return await self._home.state(devices)
+
+    async def tool_home_control(self, devices: list[str], action: str, value: str = "", change: float | None = None,
+                                property: str = "") -> list:
+        return await self._home.control(devices, action, "" if value is None else str(value), change, property)
 
     @staticmethod
     def _outcome(task: asyncio.Task) -> str | list[str]:
