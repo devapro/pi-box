@@ -1,7 +1,8 @@
 [Unit]
 Description=pi-box: Hermes dashboard for the local network and VPN
 Wants=network-online.target
-After=network-online.target
+After=network-online.target pibox-hermes.service
+PartOf=pibox-hermes.service
 
 # Runs only with DASHBOARD_ACCESS=network. Hermes itself refuses to listen on the
 # network without a password. 0.0.0.0 covers the LAN and VPN interfaces, IPv4 only.
@@ -10,6 +11,9 @@ User=@USER@
 WorkingDirectory=@WORKSPACE@
 Environment=HOME=@HOME@ HERMES_HOME=@HERMES_HOME@ MALLOC_ARENA_MAX=2 HERMES_DISABLE_LAZY_INSTALLS=1
 EnvironmentFile=@ROOT@/.state/dashboard.env
+# Without a running gateway the dashboard starts a second one, and there is no memory for it.
+ExecStartPre=/usr/bin/timeout 240 /bin/sh -c 'until curl -fs -o /dev/null http://127.0.0.1:8642/health; do sleep 2; done'
+TimeoutStartSec=260
 ExecStart=@HERMES@ dashboard --host 0.0.0.0 --port 9119 --no-open
 Restart=always
 RestartSec=10

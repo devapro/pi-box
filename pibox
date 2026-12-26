@@ -59,11 +59,14 @@ dashboard() {
     [ -x "$HERMES" ] || die "Hermes не установлен. Запустите ./install.sh"
     step "Панель Hermes"
     if dashboard_on_network; then
-        systemctl is-active --quiet "$DASHBOARD_UNIT" 2>/dev/null \
-            || die "сервис панели не работает. Выполните ./pibox restart, журнал: ./pibox logs dashboard"
+        case "$(systemctl is-active "$DASHBOARD_UNIT" 2>/dev/null)" in
+            active) ;;
+            activating) info "Панель ещё запускается. Если это дольше пяти минут: ./pibox logs dashboard" ;;
+            *) die "сервис панели не работает. Выполните ./pibox restart, журнал: ./pibox logs dashboard" ;;
+        esac
         info "Открыта в локальной сети и VPN. Адреса этой платы:"
         dashboard_addresses
-        info "Имя: admin, пароль: DASHBOARD_PASSWORD из .env. После запуска платы откроется через минуту-две"
+        info "Имя: admin, пароль: DASHBOARD_PASSWORD из .env"
         return 0
     fi
     files="$(dashboard_files)"

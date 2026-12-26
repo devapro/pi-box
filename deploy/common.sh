@@ -108,7 +108,7 @@ ENV
 apply_dashboard_service() {
     if dashboard_on_network; then
         sudo systemctl enable --quiet "$DASHBOARD_UNIT"
-        [ "${1:-}" = no-start ] || sudo systemctl restart "$DASHBOARD_UNIT"
+        [ "${1:-}" = no-start ] || sudo systemctl --no-block restart "$DASHBOARD_UNIT" # it waits for Hermes
     elif systemctl is-enabled --quiet "$DASHBOARD_UNIT" 2>/dev/null; then
         sudo systemctl disable --quiet --now "$DASHBOARD_UNIT"
     fi
