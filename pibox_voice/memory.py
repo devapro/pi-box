@@ -1,4 +1,4 @@
-"""What was changed by voice and must survive a restart: the volume and the Bluetooth speaker."""
+"""What was changed by voice and must survive a restart: the volume, the Bluetooth speaker, favourite and unwanted stations."""
 from __future__ import annotations
 
 import json
@@ -26,11 +26,17 @@ class Memory:
         saved = self._values.get(name)
         return saved[0] if isinstance(saved, list) and len(saved) == 2 and saved[1] == default else default
 
-    def set(self, name: str, value, default=None) -> None:
+    def set(self, name: str, value, default=None) -> bool:
+        """False if it could not be written: then it is lost at the restart."""
         self._values[name] = [value, default]
         temp = self._path.with_suffix(".tmp")
         try:
-            temp.write_text(json.dumps(self._values), encoding="utf-8")
+            with temp.open("w", encoding="utf-8") as output:
+                json.dump(self._values, output)
+                output.flush()
+                os.fsync(output.fileno())  # the owner may simply pull the plug
             os.replace(temp, self._path)
-        except OSError as exc:  # it still works until the restart
+        except OSError as exc:
             log.warning("cannot save %s: %s", name, exc)
+            return False
+        return True

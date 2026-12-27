@@ -26,6 +26,7 @@ from .media import Library
 from .memory import Memory
 from .player import Player
 from .text import SentenceSplitter
+from .stations import Blacklist, Favorites
 from .tools import ToolServer
 from .volume import Volume
 
@@ -46,8 +47,8 @@ async def run(config: Config) -> int:
                               tts.create(config, http), speaker, player, lamps)
         home = Home(http, config.tuya_url, config.tuya_api_key, config.tuya_allow_risky,
                     lambda: assistant.heard) if config.tuya_api_key else None
-        tools = ToolServer(player, Library(config.path(config.music_dir), http), volume, bluetooth,
-                           camera.Camera(config.camera_rotation), assistant.on_camera, config.hermes_key, home)
+        tools = ToolServer(player, Library(config.path(config.music_dir), http), Favorites(memory),
+                           Blacklist(memory), volume, bluetooth, camera.Camera(config.camera_rotation), assistant.on_camera, config.hermes_key, home)
         try:
             await tools.start(config.tools_port)
         except OSError as exc:  # the assistant works without music

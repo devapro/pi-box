@@ -69,7 +69,7 @@ class Library:
         except (*NETWORK_ERRORS, ValueError) as exc:  # ValueError: not JSON
             raise ToolError(f"каталог недоступен: {exc!r}") from exc
 
-    async def find_radio(self, query: str, country: str = "", limit: int = 8) -> list[dict]:
+    async def find_radio(self, query: str, country: str = "", limit: int = 30) -> list[dict]:
         """By name first, then by genre."""
         common = {"limit": str(limit), "hidebroken": "true", "order": "clickcount", "reverse": "true"}
         if country:

@@ -22,7 +22,7 @@ NoNewPrivileges=yes
 ProtectSystem=strict
 ProtectHome=read-only
 ReadWritePaths=@WORKSPACE@/music
-# /var/lib/pibox: the volume and the Bluetooth speaker chosen by voice
+# /var/lib/pibox: the volume, the Bluetooth speaker and the radio lists chosen by voice
 StateDirectory=pibox
 StateDirectoryMode=0700
 PrivateTmp=yes

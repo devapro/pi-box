@@ -21,6 +21,7 @@ from pibox_voice.errors import ToolError
 from pibox_voice.media import Library, safe_name, seconds
 from pibox_voice.memory import Memory
 from pibox_voice.player import Player, Track, probe
+from pibox_voice.stations import MAX_STATIONS, Blacklist, Favorites
 from pibox_voice.tools import TOOLS, ToolServer
 from pibox_voice.volume import Volume
 
@@ -123,8 +124,8 @@ class Bench:
         async with aiohttp.ClientSession() as self.http:
             self.library = Library(self.music, self.http)
             self.library.radio, self.library.archive = (self.url,), self.url
-            server = ToolServer(self.player, self.library, Volume(self.speaker, self.player, memory), self.bluetooth,
-                                Camera(180), self.shots.append, KEY)
+            server = ToolServer(self.player, self.library, Favorites(memory), Blacklist(memory),
+                                Volume(self.speaker, self.player, memory), self.bluetooth, Camera(180), self.shots.append, KEY)
             self.mcp = f"http://127.0.0.1:{await server.start(0)}/mcp"
             try:
                 yield self
@@ -307,6 +308,81 @@ async def test_search(bench):
     assert "archive:album-1" in await bench.call("music_search", query='шопен") OR (x:"')
     assert bench.web.searches[-1]["q"].startswith(
         "(title:(шопен) OR creator:(шопен)) AND (title:(or) OR creator:(or)) AND (title:(x)")
+
+
+@scenario
+async def test_favorite_station_from_what_is_playing(bench):
+    assert "не играет радио" in await bench.call("favorites", error=True, action="add")
+    assert "ничего нет" in await bench.call("favorites", error=True, action="play", station="1")
+    await bench.call("play", sources=[bench.url + "/live"])
+    assert await bench.call("favorites", action="add") == '{"saved": "Тест FM", "number": 1}'
+    await bench.call("control", action="stop")
+    assert await bench.call("favorites", action="add", source=bench.url + "/live", name="Джаз") \
+        == '{"saved": "Джаз", "number": 1}'  # the same station gets a new name
+    assert await bench.call("favorites", action="play", station="джаз") == '{"will_play": "Джаз"}'
+    assert bench.player.track.title == "Джаз" and bench.player.track.live
+    await bench.until(lambda: bench.player.position > 0.3)
+    assert "нужен адрес" in await bench.call("favorites", error=True, action="add", source="/etc/passwd", name="x")
+
+
+def test_favorites_are_kept_and_found(tmp_path):
+    path = tmp_path / "memory.json"
+    favorites = Favorites(Memory(path))
+    for name in ("Радио Джаз", "Маяк", "Джаз FM"):
+        favorites.add(f"http://radio/{name}", name)
+    favorites = Favorites(Memory(path))  # after a restart
+    assert favorites.find("2")["name"] == favorites.find("маяк")["name"] == "Маяк"
+    with pytest.raises(ToolError, match="несколько.*3 – Джаз FM"):
+        favorites.find("джаз")
+    for wanted in ("0", "4", "", "рок"):
+        with pytest.raises(ToolError, match="такой записи нет"):
+            favorites.find(wanted)
+    assert favorites.remove("1")["stations"][0] == {"number": 1, "name": "Маяк"}
+    assert [item["name"] for item in Favorites(Memory(path)).list()] == ["Маяк", "Джаз FM"]
+    for number in range(MAX_STATIONS - 2):
+        favorites.add(f"http://radio/{number}", str(number))
+    with pytest.raises(ToolError, match="уже"):
+        favorites.add("http://radio/more", "more")
+    path.with_suffix(".tmp").mkdir()  # the card refuses to write
+    assert "problem" in favorites.remove("Маяк")
+
+
+@scenario
+async def test_blacklisted_station_disappears(bench):
+    await bench.call("play", sources=[bench.url + "/live"])
+    await bench.call("favorites", action="add")
+    answer = await bench.call("radio_blacklist", action="add")
+    assert '"removed_from_favorites": ["Тест FM"]' in answer and '"stopped": "Тест FM"' in answer
+    assert not bench.player.track and "ничего нет" in await bench.call("favorites", action="list")
+    assert "чёрном списке" in await bench.call("radio_search", query="jazz")
+    for source in ("/live", "/list.pls"):
+        assert "чёрном списке" in await bench.call("play", error=True, sources=[bench.url + source])
+    assert "чёрном списке" in await bench.call("favorites", error=True, action="add", source=bench.url + "/live",
+                                               name="Другое имя")
+    assert not bench.player.track
+    await bench.call("radio_blacklist", action="remove", station="1")
+    assert "Тест FM" in await bench.call("radio_search", query="jazz")
+    assert "stopped" not in await bench.call("radio_blacklist", action="add", word="Jazz")  # a genre from the catalog
+    assert "чёрном списке" in await bench.call("radio_search", query="fm")
+    write_wav(bench.music / "Jazz.wav", 1)
+    await bench.call("play", sources=["Jazz.wav"])  # the list is about radio, not about own files
+
+
+def test_what_the_blacklist_blocks(tmp_path):
+    blacklist = Blacklist(Memory(tmp_path / "memory.json"))
+    blacklist.add_station("http://a/1", "Радио Маяк")
+    blacklist.add_word("Шансон")
+    blacklist.add_word("шансон")
+    blacklist = Blacklist(Memory(tmp_path / "memory.json"))
+    assert len(blacklist.list()) == 2
+    for blocked in (("http://a/1", "x"), ("http://b/2", "РАДИО-МАЯК"), ("http://c", "Русский шансон 24"),
+                    ("http://d", "Хиты", "pop,шансон")):
+        assert blacklist.blocks(*blocked), blocked
+    for allowed in (("http://e", "Маяк Вести"), ("http://f", "Шансонье"), ("http://g", "", "")):
+        assert not blacklist.blocks(*allowed), allowed
+    for word in ("", "fm", "!!!"):
+        with pytest.raises(ToolError):
+            blacklist.add_word(word)
 
 
 @scenario

@@ -13,6 +13,7 @@ import json
 import logging
 import random
 from collections.abc import Callable
+from dataclasses import replace
 
 from aiohttp import web
 
@@ -21,12 +22,14 @@ from .camera import Camera
 from .errors import ToolError
 from .home import MAX_DEVICES, Home
 from .media import MAX_TRACKS, Library
-from .player import Player, is_url, probe
+from .player import Player, Track, is_url, probe
+from .stations import Blacklist, Favorites
 from .volume import Volume
 
 log = logging.getLogger(__name__)
 
 VERSIONS = ("2025-11-25", "2025-06-18", "2025-03-26")
+MAX_FOUND = 8
 DOWNLOAD_WAIT = 25  # seconds before a download goes on in the background
 
 
@@ -43,6 +46,21 @@ TOOLS = [
     tool("radio_search", "Найти интернет-радио по названию или жанру (каталог Radio Browser). Возвращает source для play. "
          "Если по-русски ничего нет, попробуй латиницей.", query=text("название станции или жанр, например jazz"),
          country=text("код страны из двух букв, например RU")),
+    tool("favorites", "Избранные радиостанции пользователя. Список читай с номерами.", ("action",),
+         action=text("list – показать; play – включить; add – сохранить станцию, которая играет сейчас, или source из "
+                     "radio_search; remove – убрать", enum=["list", "play", "add", "remove"]),
+         station=text("номер или название из избранного; для play и remove"),
+         source=text("для add: source из radio_search; пусто – то, что играет сейчас"),
+         name=text("для add: короткое название станции, понятное на слух")),
+    tool("radio_blacklist", "Чёрный список радио: эти станции не находятся поиском и не включаются. Убирай из него, "
+         "только если пользователь сам попросил.", ("action",),
+         action=text("list – показать; add – исключить станцию, которая играет сейчас, или source из radio_search, или "
+                     "word; remove – вернуть", enum=["list", "add", "remove"]),
+         word=text("для add: исключить все станции с этим словом в названии или жанре. Жанры в каталоге обычно "
+                   "по-английски, поэтому жанр добавляй двумя вызовами, например шансон и chanson"),
+         source=text("для add: source из radio_search; пусто – то, что играет сейчас"),
+         name=text("для add с source: название станции из radio_search"),
+         station=text("для remove: номер или название из списка")),
     tool("music_search", "Найти музыку, концерты и аудиокниги в открытом архиве archive.org. Современных "
          "коммерческих песен там обычно нет. Возвращает source для play и download.", ("query",),
          query=text("исполнитель, произведение или название")),
@@ -98,9 +116,10 @@ HOME_TOOLS = [  # offered only with TUYA_API_KEY
 
 
 class ToolServer:
-    def __init__(self, player: Player, library: Library, volume: Volume, bluetooth: Bluetooth, camera: Camera,
-                 on_camera: Callable[[bool], None], key: str, home: Home | None = None) -> None:
+    def __init__(self, player: Player, library: Library, favorites: Favorites, blacklist: Blacklist,
+                 volume: Volume, bluetooth: Bluetooth, camera: Camera, on_camera: Callable[[bool], None], key: str, home: Home | None = None) -> None:
         self._player, self._library, self._volume = player, library, volume
+        self._favorites, self._blacklist = favorites, blacklist
         self._bluetooth, self._camera, self._on_camera = bluetooth, camera, on_camera
         self._key, self._home = key, home
         self._tools = TOOLS + HOME_TOOLS if home else TOOLS
@@ -181,7 +200,56 @@ class ToolServer:
     # --- tools ---
 
     async def tool_radio_search(self, query: str = "", country: str = "") -> list | str:
-        return await self._library.find_radio(query, country) or "ничего не найдено"
+        found = await self._library.find_radio(query, country, 30)
+        allowed = [item for item in found if not self._blacklist.blocks(item["source"], item["name"], item["tags"])]
+        return allowed[:MAX_FOUND] or (
+            "всё найденное в чёрном списке пользователя" if found else "ничего не найдено")
+
+    async def tool_favorites(self, action: str, station: str = "", source: str = "", name: str = "") -> dict | str:
+        match action:
+            case "list":
+                return {"stations": self._favorites.list()} if self._favorites.list() else "в избранном пока ничего нет"
+            case "play":
+                chosen, stops = self._favorites.find(str(station)), self._player.stops
+                [track, *_] = await self._library.tracks(chosen["source"])
+                self._start([replace(track, title=chosen["name"])], stops)
+                return {"will_play": chosen["name"]}
+            case "add":
+                source, name = self._station(source, name)
+                if self._blacklist.blocks(source, name):
+                    raise ToolError("эта станция в чёрном списке")
+                return self._favorites.add(source, name)
+            case "remove":
+                return self._favorites.remove(str(station))
+        raise ToolError(f"нет действия {action}")
+
+    async def tool_radio_blacklist(self, action: str, word: str = "", source: str = "", name: str = "",
+                                   station: str = "") -> dict | str:
+        match action:
+            case "list":
+                return {"stations": self._blacklist.list()} if self._blacklist.list() else "чёрный список пуст"
+            case "add":
+                result = (self._blacklist.add_word(word) if word
+                          else self._blacklist.add_station(*self._station(source, name)))
+                if dropped := self._favorites.drop(self._blacklist):
+                    result["removed_from_favorites"] = dropped
+                track = self._player.track
+                if track and track.live and self._blacklist.blocks(track.source, track.title):
+                    self._player.stop()
+                    result["stopped"] = track.title
+                return result
+            case "remove":
+                return self._blacklist.remove(str(station))
+        raise ToolError(f"нет действия {action}")
+
+    def _station(self, source: str, name: str) -> tuple[str, str]:
+        """The given station or, without a source, the one that is playing."""
+        if source:
+            return source, name
+        track = self._player.track
+        if not track or not track.live:
+            raise ToolError("сейчас не играет радио: включи станцию или найди её через radio_search")
+        return track.source, name or track.title
 
     async def tool_music_search(self, query: str) -> list | str:
         return await self._library.find_music(query) or "ничего не найдено"
@@ -201,17 +269,23 @@ class ToolServer:
                 problems.append(f"{source}: {result}")
             elif isinstance(result, BaseException):
                 raise result
+            elif result[0].live and (self._blacklist.blocks(result[0].source, result[0].title)
+                                     or self._blacklist.blocks(source, "")):
+                problems.append(f"{result[0].title}: станция в чёрном списке пользователя")
             else:
                 tracks += result
         if not tracks:
             raise ToolError("; ".join(problems) or "нечего играть")
-        if stops != self._player.stops:
-            raise ToolError("пользователь остановил воспроизведение")
         if shuffle:
             random.shuffle(tracks)
-        self._player.play(tracks[:MAX_TRACKS])
+        self._start(tracks[:MAX_TRACKS], stops)
         return {"will_play": tracks[0].title, "tracks": len(tracks[:MAX_TRACKS]), "live": tracks[0].live,
                 "problems": problems}
+
+    def _start(self, tracks: list[Track], stops: int) -> None:
+        if stops != self._player.stops:
+            raise ToolError("пользователь остановил воспроизведение")
+        self._player.play(tracks)
 
     async def tool_control(self, action: str) -> dict | str:
         player = self._player

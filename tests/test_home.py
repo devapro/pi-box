@@ -212,7 +212,7 @@ async def test_cloud_failures(cloud, home):
 
 @scenario
 async def test_tools_are_offered_only_with_a_key(cloud, home):
-    without, server = (ToolServer(None, None, None, None, None, None, "k", item) for item in (None, home))
+    without, server = (ToolServer(*[None] * 8, "k", item) for item in (None, home))
     assert without._tools == TOOLS and server._tools == TOOLS + HOME_TOOLS
     answer = await server._call("home_control", {"devices": ["ac"], "action": "temperature", "value": 21})
     assert not answer["isError"] and cloud.sent == [("ac", {"temp_set": 210})]
