@@ -137,7 +137,7 @@ figcaption{margin-top:.8rem;color:var(--muted);max-width:46em}
 .cmd pre{margin:0;padding:1.1rem 1.2rem;overflow-x:auto;font:.92rem/1.75 var(--mono)}
 .js .cmd pre{padding-right:9.5rem}
 .cmd pre code{font-size:1em;white-space:pre}
-.copy{display:none;position:absolute;top:.5rem;right:.5rem;min-height:2.4rem;padding:0 .9rem;font:600 .92rem var(--body);background:transparent;color:var(--code-ink);border:1.5px solid #6d8379;border-radius:5px;cursor:pointer}
+.copy{display:none;position:absolute;top:.5rem;right:.5rem;min-height:2.4rem;padding:0 .9rem;font:600 .92rem var(--body);background:var(--code);color:var(--code-ink);border:1.5px solid #6d8379;border-radius:5px;cursor:pointer}
 .js .copy{display:block}
 .copy:hover{background:var(--code-ink);color:var(--code)}
 .copy:focus-visible,.cmd pre:focus-visible{outline-color:var(--gold)}
