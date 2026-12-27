@@ -43,3 +43,8 @@ def openai_error(status: int | None, detail: str) -> VoiceError:
     if status in (402, 429) or "insufficient_quota" in text or "insufficient credits" in text or "rate_limit" in text:
         return QuotaExceeded(detail)
     return VoiceError(f"cloud {status or ''}: {detail}")
+
+
+def yandex_error(status: int | None, detail: str) -> VoiceError:
+    """403 is a key without the ai.speechkit-tts.user role: the user has to fix the key as well."""
+    return KeyRejected(detail) if status == 403 else openai_error(status, detail)

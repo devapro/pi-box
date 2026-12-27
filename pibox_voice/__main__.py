@@ -19,7 +19,7 @@ from .assistant import RATE, Assistant, prefetch
 from .audio import FRAME_MS, MIC_RATE, Microphone, Speaker, find_device, tone
 from .bluetooth import Bluetooth
 from .config import Config, ConfigError, load, openrouter_model
-from .errors import CONNECTION_ERRORS, ToolError, VoiceError
+from .errors import CONNECTION_ERRORS, KeyRejected, NetworkError, ToolError, VoiceError
 from .hermes import HermesClient
 from .home import Home
 from .media import Library
@@ -179,16 +179,19 @@ async def test_leds(config: Config) -> int:
 
 
 async def check_cloud(config: Config, http: aiohttp.ClientSession, report) -> None:
-    """Keys and models of every provider in use. Costs nothing."""
+    """Keys and models of every provider in use. Free, except for one word spoken by Yandex."""
     openai, openrouter = [], []
     (openrouter if config.stt_provider == "openrouter" else openai).append(config.speech_to_text()[2])
     if config.llm_provider == "openrouter":
         openrouter.append(openrouter_model(config.llm_model))
     else:
         openai.append(config.llm_model)
-    if config.tts_engine != "piper":
-        (openrouter if config.tts_engine == "openrouter" else openai).append(
-            config.openrouter_tts_model if config.tts_engine == "openrouter" else config.tts_model)
+    if config.tts_engine == "openrouter":
+        openrouter.append(config.openrouter_tts_model)
+    elif config.tts_engine == "openai":
+        openai.append(config.tts_model)
+    elif config.tts_engine == "yandex":
+        await check_yandex(config, http, report)
 
     async def status(url: str, key: str) -> int:
         async with http.get(url, headers={"Authorization": f"Bearer {key}"},
@@ -215,6 +218,22 @@ async def check_cloud(config: Config, http: aiohttp.ClientSession, report) -> No
                    f"OpenRouter, {model}: " + ("нет такой модели" if code == 404 else f"HTTP {code}"))
     except CONNECTION_ERRORS as exc:
         report(False, "", f"нет связи с OpenRouter: {exc!r}")
+
+
+async def check_yandex(config: Config, http: aiohttp.ClientSession, report) -> None:
+    """SpeechKit has no free request that checks the key, the voice and the role together."""
+    try:
+        size = 0
+        async for chunk in tts.YandexSynthesizer(config, http).synthesize("Проверка"):
+            size += len(chunk)
+        report(size > 0, f"Yandex SpeechKit: голос {config.yandex_tts_voice} работает", "Yandex SpeechKit: пустой ответ")
+    except KeyRejected as exc:
+        report(False, "", "Yandex SpeechKit: ключ YANDEX_API_KEY не принят или у сервисного аккаунта нет роли "
+                          f"ai.speechkit-tts.user: {exc}")
+    except NetworkError as exc:
+        report(False, "", f"нет связи с Yandex SpeechKit: {exc}")
+    except VoiceError as exc:
+        report(False, "", f"Yandex SpeechKit, проверьте YANDEX_TTS_VOICE и YANDEX_TTS_ROLE: {exc}")
 
 
 async def doctor(config: Config, with_audio: bool) -> int:

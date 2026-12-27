@@ -21,7 +21,7 @@ cp .env.example .env && nano .env     # обязателен только OPENAI
 - Поиск в интернете и чтение страниц, браузер для сложных сайтов.
 - Общий агент: память и навыки Hermes.
 - Интернет-радио, потоки, аудиофайлы, скачивание аудио.
-- Облачные STT/TTS OpenAI; TTS можно переключить на локальный Piper.
+- Облачные STT/TTS OpenAI; TTS можно переключить на Yandex SpeechKit или локальный Piper.
 
 ### Не входит в v1 (но архитектура не должна мешать)
 - Почта, Telegram, MCP. Подключаются средствами Hermes, голосовой демон о них не знает.
@@ -114,6 +114,8 @@ MAX98357A ◄─ ALSA ◄──┴── TTS по предложениям ◄�
 
 **OpenRouter.** Модель: провайдер `openrouter` в Hermes. Распознавание: тот же `/audio/transcriptions`, что у OpenAI. Голос: `/audio/speech` в формате PCM, по запросу на предложение; по умолчанию `google/gemini-3.8-flash-lite-tts`. Частота PCM в документации OpenRouter указана не для всех моделей, без неё в ответе принимается 24 кГц. С настоящим ключом **[проверить]**, в том числе действие `LLM_REASONING`.
 
+**Yandex SpeechKit.** Только голос, `TTS_ENGINE=yandex`. REST API v3, `POST /tts/v3/utteranceSynthesis` на каждое предложение; ответ – строки JSON с PCM в base64. v3, а не v1: большинство голосов есть только там. Запрашивается 48 кГц и делится пополам. `unsafeMode` снимает предел в 250 символов и 24 секунды, длинный текст тарифицируется как несколько запросов. «+» заменяется словом: в разметке SpeechKit это ударение. Ключ сервисного аккаунта, поэтому `folderId` не нужен. С настоящим ключом **[проверить]**.
+
 **Музыка.** `pibox_voice/player.py`: `ffmpeg` декодирует в отдельном процессе, звук идёт через тот же `Speaker`, что и речь. `media.py`: поиск в Radio Browser и archive.org, папка `~/pibox-workspace/music`, скачивание (до 500 МБ на файл, на карте остаётся не меньше 1 ГБ, результат проверяется `ffprobe`). `tools.py`: MCP-сервер на 127.0.0.1:8650 с ключом API Hermes, инструменты `radio_search`, `favorites`, `radio_blacklist`, `music_search`, `library`, `play`, `control`, `status`, `download`, `volume`, `bluetooth`, `look`. Сервер без состояния, поэтому перезапуск `pibox` не рвёт связь с Hermes. Эфир после обрыва подключается заново, до 6 попыток подряд.
 
 **Громкость.** `volume.py`: общая (`all`, не ниже 10) и музыки относительно неё, применяется на ходу. `memory.py` хранит их, последнюю колонку и избранные и исключённые станции (`stations.py`) в `/var/lib/pibox/memory.json`. Сохранённое значение действует, пока число в `.env` не изменится.
@@ -142,7 +144,7 @@ MAX98357A ◄─ ALSA ◄──┴── TTS по предложениям ◄�
 
 ## 7. Настройки (`.env`)
 
-Обязателен ключ каждого используемого облака: `OPENAI_API_KEY` и/или `OPENROUTER_API_KEY`. Облако выбирается отдельно для модели, распознавания и голоса: `LLM_PROVIDER`, `STT_PROVIDER`, `TTS_ENGINE`. Остальное имеет рабочие значения по умолчанию и комментарий на русском: модель LLM, STT, TTS и голос, движок и чувствительность активации, `FOLLOWUP_SECONDS`, `SESSION_IDLE_MINUTES`, `MIC_CHANNEL`, усиление микрофона, громкость, `MUSIC_VOLUME`, `CAMERA_ROTATION`, `BUTTON_GPIO`, `LED_LISTEN_GPIO`, `LED_THINK_GPIO`, `TUYA_API_KEY`, `TUYA_BASE_URL`, `TUYA_ALLOW_RISKY`, `DASHBOARD_ACCESS` и `DASHBOARD_PASSWORD`, `BROWSER_ENGINE`, необязательный ключ поиска, лимит размера ответа.
+Обязателен ключ каждого используемого облака: `OPENAI_API_KEY`, `OPENROUTER_API_KEY`, `YANDEX_API_KEY` (только голос). Облако выбирается отдельно для модели, распознавания и голоса: `LLM_PROVIDER`, `STT_PROVIDER`, `TTS_ENGINE`. Остальное имеет рабочие значения по умолчанию и комментарий на русском: модель LLM, STT, TTS и голос, движок и чувствительность активации, `FOLLOWUP_SECONDS`, `SESSION_IDLE_MINUTES`, `MIC_CHANNEL`, усиление микрофона, громкость, `MUSIC_VOLUME`, `CAMERA_ROTATION`, `BUTTON_GPIO`, `LED_LISTEN_GPIO`, `LED_THINK_GPIO`, `TUYA_API_KEY`, `TUYA_BASE_URL`, `TUYA_ALLOW_RISKY`, `DASHBOARD_ACCESS` и `DASHBOARD_PASSWORD`, `BROWSER_ENGINE`, необязательный ключ поиска, лимит размера ответа.
 
 LLM по умолчанию – `gpt-6-luna` ($0.10 / $0.50 за 1 млн токенов): недорогая, есть в списке моделей Hermes для ключа OpenAI. Качество вызова инструментов **[проверить]**.
 

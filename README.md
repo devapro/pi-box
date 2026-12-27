@@ -178,8 +178,9 @@ Wi-Fi 2,4 ГГц и Bluetooth на Raspberry Pi 4 делят одну антен
 | `LLM_MODEL` | `gpt-6-luna` | модель, которая думает |
 | `LLM_REASONING` | `low` | сколько думать: `none`, `minimal`, `low`, `medium`, `high` |
 | `STT_PROVIDER` | `openai` | кто распознаёт речь: `openai` или `openrouter` |
-| `TTS_ENGINE` | `openai` | голос: `openai`, `openrouter` или локальный `piper` |
+| `TTS_ENGINE` | `openai` | голос: `openai`, `openrouter`, `yandex` или локальный `piper` |
 | `TTS_VOICE` | `marin` | голос OpenAI |
+| `YANDEX_TTS_VOICE`, `YANDEX_TTS_ROLE`, `YANDEX_TTS_SPEED` | `marina`, пусто, `1.0` | голос, интонация и скорость Яндекса |
 | `AGENT_NAME` | `Джарвис` | имя помощника в разговоре |
 | `WAKE_ENGINE` | `micro` | `micro` или `vosk` (русское слово без обучения) |
 | `WAKE_THRESHOLD` | из модели | чувствительность слова активации |
@@ -212,6 +213,24 @@ TTS_ENGINE=openrouter
 Можно переключить и что-то одно, например только `LLM_PROVIDER`, а речь оставить за OpenAI: тогда нужны оба ключа. Модель выбирается в `LLM_MODEL` полным именем с [openrouter.ai/models](https://openrouter.ai/models), например `anthropic/claude-haiku-5.5`. Она должна поддерживать инструменты (tools), иначе не будут работать поиск и браузер. Голос задают `OPENROUTER_TTS_MODEL` и `OPENROUTER_TTS_VOICE`.
 
 Затем `./pibox restart` и `./pibox doctor`: он проверит ключ и названия моделей.
+
+### Голос Яндекса
+
+Озвучивать ответы может [Yandex SpeechKit](https://aistudio.yandex.ru/docs/ru/speechkit/tts/). Он заменяет только голос: модель и распознавание остаются за OpenAI или OpenRouter, их ключ по-прежнему нужен.
+
+1. В [консоли Yandex Cloud](https://console.yandex.cloud) подключите платёжный аккаунт: синтез платный.
+2. Создайте сервисный аккаунт с ролью `ai.speechkit-tts.user`, а для него – API-ключ.
+3. В `.env`:
+
+```bash
+YANDEX_API_KEY=...
+TTS_ENGINE=yandex
+YANDEX_TTS_VOICE=marina
+```
+
+4. Выполните `./pibox restart` и `./pibox doctor`: он озвучит одно слово и так проверит ключ, голос и интонацию. Послушать: `./pibox say "Привет"`.
+
+Вернуться назад – `TTS_ENGINE=openai`, остальное можно не стирать.
 
 ### Панель Hermes
 
@@ -275,9 +294,9 @@ ssh -t -L 9119:127.0.0.1:9119 pi@raspberrypi.local pi-box/pibox dashboard
 | Хрип или щелчки | укоротите провода I2S, проверьте общую землю, уменьшите `VOLUME` |
 | Не слышит «Hey Jarvis» | произносите по-английски; снизьте `WAKE_THRESHOLD`, например до `0.8`; увеличьте `MIC_GAIN_DB` |
 | Срабатывает само | поднимите `WAKE_THRESHOLD` до `0.99` |
-| Говорит «Нет связи с интернетом» | `ping api.openai.com` или `ping openrouter.ai` |
+| Говорит «Нет связи с интернетом» | `ping api.openai.com` или `ping openrouter.ai`, для голоса Яндекса – `ping tts.api.cloud.yandex.net` |
 | Говорит «Ключ не подходит» | ключ в `.env`, затем `./pibox restart` |
-| Говорит «Закончился баланс или превышен лимит» | баланс и лимиты в кабинете OpenAI или OpenRouter |
+| Говорит «Закончился баланс или превышен лимит» | баланс и лимиты в кабинете OpenAI, OpenRouter или Yandex Cloud |
 | Говорит «Помощник сейчас не отвечает» | `./pibox logs hermes`. После включения Hermes запускается не сразу: пока он не готов, оба светодиода мигают |
 | Hermes не установился | `.state/hermes-install.log`, затем `./install.sh` ещё раз |
 | Не включается музыка | `./pibox logs`; `ffmpeg` должен быть установлен, это проверяет `./pibox doctor`. Команды `ask`, `say` и `doctor` на время останавливают сервис и музыку, поэтому через `./pibox ask` её не включить |
@@ -290,7 +309,7 @@ ssh -t -L 9119:127.0.0.1:9119 pi@raspberrypi.local pi-box/pibox dashboard
 
 ## Приватность и безопасность
 
-- До активации звук не покидает плату и не сохраняется. После активации запись вопроса уходит в OpenAI или OpenRouter, смотря что выбрано. На диск голос не пишется, но Hermes хранит текст разговоров в `~/.hermes`.
+- До активации звук не покидает плату и не сохраняется. После активации запись вопроса уходит в OpenAI или OpenRouter, смотря что выбрано. При `TTS_ENGINE=yandex` текст ответов уходит в Yandex Cloud. На диск голос не пишется, но Hermes хранит текст разговоров в `~/.hermes`.
 - Снимок с камеры делается, только когда агент вызывает её, и уходит в OpenAI или OpenRouter вместе с вопросом. Hermes хранит копию снимка на плате до 24 часов. Светодиоды показывают каждую съёмку этим инструментом, но агент умеет выполнять команды и технически может снять и в обход него. Если это недопустимо, закрывайте камеру шторкой.
 - Поисковые запросы уходят в поисковые сервисы: без ключа это Exa, Parallel, Firecrawl и Keenable.
 - Запросы на поиск станций и записей уходят в Radio Browser и archive.org. Скачивайте только то, на что у вас есть право.

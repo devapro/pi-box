@@ -1,4 +1,4 @@
-"""A local stand-in for the OpenAI and OpenRouter endpoints pi-box and Hermes use.
+"""A local stand-in for the OpenAI, OpenRouter and Yandex SpeechKit endpoints pi-box and Hermes use.
 
 It follows the documented wire format, but it is not OpenAI: passing tests prove
 that our side speaks the protocol, not that the real service accepts it.
@@ -17,6 +17,7 @@ from aiohttp import web
 
 KEY = "sk-test"
 ROUTER_KEY = "sk-or-test"
+YANDEX_KEY = "yandex-test"
 
 
 class FakeOpenAI:
@@ -32,6 +33,7 @@ class FakeOpenAI:
         self.speech: list[dict] = []
         self.speech_status = 200
         self.speech_rate: int | None = None
+        self.yandex_stream_error: dict | None = None
         self.llm_requests: list[dict] = []
         self.llm_cancelled = 0
 
@@ -47,6 +49,7 @@ class FakeOpenAI:
         app.router.add_post("/openrouter/chat/completions", self.chat)
         app.router.add_get("/openrouter/key", self.router_key)
         app.router.add_get("/openrouter/models/{model:.+}/endpoints", self.model)
+        app.router.add_post("/yandex/tts/v3/utteranceSynthesis", self.yandex)
         app.router.add_get("/last_tools", self.last_tools)
         return app
 
@@ -102,6 +105,27 @@ class FakeOpenAI:
         pcm = (np.sin(np.arange(int(rate * self.audio_seconds)) * 2 * np.pi * 440 / rate) * 8000).astype("<i2").tobytes()
         for start in range(0, len(pcm), 4001):  # odd on purpose: samples are split between chunks
             await response.write(pcm[start:start + 4001])
+        return response
+
+    async def yandex(self, request: web.Request) -> web.StreamResponse:
+        if request.headers.get("Authorization") != f"Api-Key {YANDEX_KEY}":
+            return web.json_response({"error": {"httpCode": 401, "message": "Unknown api key"}}, status=401)
+        if self.speech_status != 200:
+            return web.json_response({"error": {"httpCode": self.speech_status, "message": "failed"}},
+                                     status=self.speech_status)
+        body = await request.json()
+        self.speech.append(body)
+        rate = int(body["outputAudioSpec"]["rawAudio"]["sampleRateHertz"])
+        response = web.StreamResponse(headers={"Content-Type": "application/json"})
+        await response.prepare(request)
+        pcm = (np.sin(np.arange(int(rate * self.audio_seconds)) * 2 * np.pi * 440 / rate) * 8000).astype("<i2").tobytes()
+        # One line above the 128 KB line limit of aiohttp, then odd pieces that split samples.
+        size = 50001 if len(pcm) < 200000 else 150001
+        for start in range(0, len(pcm), size):
+            chunk = {"result": {"audioChunk": {"data": base64.b64encode(pcm[start:start + size]).decode()}}}
+            await response.write(json.dumps(chunk).encode() + b"\n")
+        if self.yandex_stream_error:
+            await response.write(json.dumps({"error": self.yandex_stream_error}).encode() + b"\n")
         return response
 
     async def chat(self, request: web.Request) -> web.StreamResponse:

@@ -58,6 +58,7 @@ def test_example_file_is_valid_and_lists_defaults():
     ("", "OPENAI_API_KEY"),
     ("OPENAI_API_KEY=a\nLLM_PROVIDER=openrouter", "OPENROUTER_API_KEY"),
     ("OPENROUTER_API_KEY=a\nLLM_PROVIDER=openrouter\nSTT_PROVIDER=openrouter", "OPENAI_API_KEY.*TTS_ENGINE"),
+    ("OPENAI_API_KEY=a\nTTS_ENGINE=yandex", "YANDEX_API_KEY.*TTS_ENGINE"),
 ])
 def test_missing_key_is_named(tmp_path, settings, missing):
     with pytest.raises(ConfigError, match=missing):

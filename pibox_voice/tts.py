@@ -1,4 +1,4 @@
-"""Text to speech: OpenAI Realtime or OpenRouter with a local Piper fallback. Output is mono s16 PCM."""
+"""Text to speech: OpenAI Realtime, OpenRouter or Yandex SpeechKit with a local Piper fallback. Output is mono s16 PCM."""
 from __future__ import annotations
 
 import asyncio
@@ -15,7 +15,7 @@ from typing import Protocol
 import aiohttp
 
 from .config import Config
-from .errors import CONNECTION_ERRORS, NetworkError, VoiceError, openai_error
+from .errors import CONNECTION_ERRORS, NetworkError, VoiceError, openai_error, yandex_error
 
 log = logging.getLogger(__name__)
 
@@ -157,6 +157,77 @@ class OpenRouterSynthesizer:
             raise NetworkError(f"speech: {exc!r}") from exc
 
 
+class YandexSynthesizer:
+    """SpeechKit API v3: one POST per sentence, the answer is a stream of JSON lines with base64 PCM."""
+
+    SOURCE_RATE = 2 * RATE  # the documented rates are 48, 16 and 8 kHz
+
+    def __init__(self, config: Config, http: aiohttp.ClientSession) -> None:
+        self._config, self._http = config, http
+
+    async def prepare(self) -> None:
+        pass
+
+    async def close(self) -> None:
+        pass
+
+    def _request(self, text: str) -> dict:
+        config = self._config
+        hints = [{"voice": config.yandex_tts_voice}, {"speed": str(config.yandex_tts_speed)}]
+        if config.yandex_tts_role:
+            hints.append({"role": config.yandex_tts_role})
+        return {
+            "text": re.sub(r"\s*\+\s*", " плюс ", text).strip(),  # a bare "+" is a stress mark in SpeechKit markup
+            "hints": hints,
+            "outputAudioSpec": {"rawAudio": {"audioEncoding": "LINEAR16_PCM",
+                                             "sampleRateHertz": str(self.SOURCE_RATE)}},
+            "unsafeMode": True,  # without it the limit is 250 characters or 24 seconds, our sentences can be longer
+        }
+
+    async def synthesize(self, text: str) -> AsyncIterator[bytes]:
+        config, rest = self._config, b""
+        try:
+            async with self._http.post(
+                    f"{config.yandex_tts_url.rstrip('/')}/tts/v3/utteranceSynthesis", json=self._request(text),
+                    headers={"Authorization": f"Api-Key {config.yandex_api_key}"},
+                    timeout=aiohttp.ClientTimeout(total=None, sock_connect=8, sock_read=20)) as response:
+                if response.status != 200:
+                    raise yandex_error(response.status, (await response.text())[:300])
+                async for line in lines(response.content):
+                    pcm = rest + self._audio(line)
+                    whole = len(pcm) & ~3  # pairs of samples
+                    rest = pcm[whole:]
+                    if whole:
+                        yield halve(pcm[:whole])
+        except CONNECTION_ERRORS as exc:
+            raise NetworkError(f"speech: {exc!r}") from exc
+
+    @staticmethod
+    def _audio(line: bytes) -> bytes:
+        try:
+            message = json.loads(line)
+            if error := message.get("error"):
+                raise yandex_error(error.get("httpCode"), json.dumps(error, ensure_ascii=False)[:300])
+            chunk = message.get("result", message).get("audioChunk") or {}
+            return base64.b64decode(chunk.get("data", ""))
+        except (ValueError, AttributeError) as exc:
+            raise VoiceError(f"speech: unexpected answer {line[:200]!r}") from exc
+
+
+async def lines(stream: aiohttp.StreamReader) -> AsyncIterator[bytes]:
+    """Non-empty lines of any length: iterating over the stream itself fails on long ones."""
+    parts: list[bytes] = []
+    async for data in stream.iter_any():
+        *complete, tail = data.split(b"\n")
+        for piece in complete:
+            line, parts = b"".join([*parts, piece]), []
+            if line.strip():
+                yield line
+        parts.append(tail)
+    if (line := b"".join(parts)).strip():
+        yield line
+
+
 class PiperSynthesizer:
     """Runs Piper as a child process per sentence, so its memory is returned between answers."""
 
@@ -190,6 +261,12 @@ def resample(pcm: bytes, source: int, target: int) -> bytes:
     samples = np.frombuffer(pcm[:len(pcm) & ~1], "<i2")
     positions = np.arange(int(len(samples) * target / source)) * source / target
     return np.interp(positions, np.arange(len(samples)), samples).astype("<i2").tobytes()
+
+
+def halve(pcm: bytes) -> bytes:
+    """Half the sample rate. Unlike resample(), leaves no seams between chunks of a stream."""
+    import numpy as np
+    return np.frombuffer(pcm, "<i2").reshape(-1, 2).mean(axis=1).astype("<i2").tobytes()
 
 
 class FallbackSynthesizer:
@@ -231,5 +308,6 @@ def create(config: Config, http: aiohttp.ClientSession) -> Synthesizer:
         if not config.piper_installed:
             raise VoiceError(f"нет голоса Piper: {config.path(config.piper_model)}")
         return PiperSynthesizer(config)
-    primary = (OpenRouterSynthesizer if config.tts_engine == "openrouter" else RealtimeSynthesizer)(config, http)
+    engines = {"openai": RealtimeSynthesizer, "openrouter": OpenRouterSynthesizer, "yandex": YandexSynthesizer}
+    primary = engines[config.tts_engine](config, http)
     return FallbackSynthesizer(primary, PiperSynthesizer(config)) if config.piper_installed else primary

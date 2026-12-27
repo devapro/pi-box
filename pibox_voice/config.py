@@ -73,15 +73,20 @@ class Config:
     openai_base_url: str = setting("OPENAI_BASE_URL", "https://api.openai.com/v1")
     openrouter_api_key: str = setting("OPENROUTER_API_KEY", "", secret=True)
     openrouter_base_url: str = setting("OPENROUTER_BASE_URL", "https://openrouter.ai/api/v1")
+    yandex_api_key: str = setting("YANDEX_API_KEY", "", secret=True)
+    yandex_tts_url: str = setting("YANDEX_TTS_URL", "https://tts.api.cloud.yandex.net")
     llm_provider: str = setting("LLM_PROVIDER", "openai", choice("openai", "openrouter"))
     llm_model: str = setting("LLM_MODEL", "gpt-6-luna")
     stt_provider: str = setting("STT_PROVIDER", "openai", choice("openai", "openrouter"))
     stt_model: str = setting("STT_MODEL", "gpt-transcribe")
-    tts_engine: str = setting("TTS_ENGINE", "openai", choice("openai", "openrouter", "piper"))
+    tts_engine: str = setting("TTS_ENGINE", "openai", choice("openai", "openrouter", "yandex", "piper"))
     tts_model: str = setting("TTS_MODEL", "gpt-realtime-2.1-mini")
     tts_voice: str = setting("TTS_VOICE", "marin")
     openrouter_tts_model: str = setting("OPENROUTER_TTS_MODEL", "google/gemini-3.8-flash-lite-tts")
     openrouter_tts_voice: str = setting("OPENROUTER_TTS_VOICE", "Kore")
+    yandex_tts_voice: str = setting("YANDEX_TTS_VOICE", "marina")
+    yandex_tts_role: str = setting("YANDEX_TTS_ROLE", "")
+    yandex_tts_speed: float = setting("YANDEX_TTS_SPEED", 1.0, number(float, 0.1, 3))
     piper_model: str = setting("PIPER_MODEL", "models/ru_RU-dmitri-medium.onnx")
     agent_name: str = setting("AGENT_NAME", "Джарвис")
     wake_engine: str = setting("WAKE_ENGINE", "micro", choice("micro", "vosk"))
@@ -123,7 +128,8 @@ class Config:
         """Raise ConfigError for settings that are valid alone but not together."""
         choices = {"LLM_PROVIDER": self.llm_provider, "STT_PROVIDER": self.stt_provider, "TTS_ENGINE": self.tts_engine}
         for name, key, provider in (("OPENAI_API_KEY", self.openai_api_key, "openai"),
-                                    ("OPENROUTER_API_KEY", self.openrouter_api_key, "openrouter")):
+                                    ("OPENROUTER_API_KEY", self.openrouter_api_key, "openrouter"),
+                                    ("YANDEX_API_KEY", self.yandex_api_key, "yandex")):
             needed_by = [f"{setting}={value}" for setting, value in choices.items() if value == provider]
             if needed_by and not key:
                 raise ConfigError(f"В .env не заполнен {name}, он нужен для {', '.join(needed_by)}")

@@ -55,7 +55,7 @@ class Bench:
             runners.append(runner)
             urls.append(f"http://127.0.0.1:{site._server.sockets[0].getsockname()[1]}")
         config = Config(**{"openai_api_key": fake_openai.KEY, "openai_base_url": urls[0] + "/v1",
-                           "openrouter_base_url": urls[0] + "/openrouter",
+                           "openrouter_base_url": urls[0] + "/openrouter", "yandex_tts_url": urls[0] + "/yandex",
                            "hermes_url": urls[1], "hermes_key": fake_hermes.KEY, "volume": 100,
                            "piper_model": "missing.onnx", "followup_seconds": 0, **settings})
         async with aiohttp.ClientSession() as http:
@@ -154,6 +154,51 @@ def test_openrouter_speech_errors(bench, status, phrase):
 
     async def scenario():
         async with bench.running(**OPENROUTER) as box:
+            with pytest.raises(VoiceError) as caught:
+                async for _ in box._tts.synthesize("Привет"):
+                    pass
+            assert caught.value.phrase == phrase
+    asyncio.run(scenario())
+
+
+YANDEX = {"tts_engine": "yandex", "yandex_api_key": fake_openai.YANDEX_KEY}
+
+
+def test_speech_through_yandex(bench):
+    async def scenario():
+        async with bench.running(**YANDEX, yandex_tts_role="friendly"):
+            await ask(bench, State.SPEAKING)
+            await bench.state(State.IDLE)
+    asyncio.run(scenario())
+    assert [request["text"] for request in bench.openai.speech] == [
+        "Здравствуйте!", "Это поддельный ответ.", "Он состоит из трёх предложений."]
+    assert bench.openai.speech[0]["hints"] == [{"voice": "marina"}, {"speed": "1.0"}, {"role": "friendly"}]
+    assert max(bench.loud_seconds()) == pytest.approx(1.8, abs=0.15)
+    assert not bench.openai.spoken
+
+
+def test_yandex_audio_is_intact(bench):
+    bench.openai.audio_seconds = 5  # lines longer than aiohttp accepts by default
+
+    async def scenario():
+        async with bench.running(**YANDEX) as box:
+            return b"".join([chunk async for chunk in box._tts.synthesize("+5 и 2+2")])
+    samples = np.frombuffer(asyncio.run(scenario()), "<i2").astype(int)
+    assert len(samples) == 5 * tts.RATE
+    assert abs(np.diff(samples)).max() < 1000  # no clicks: 440 Hz at this level changes by 920 a sample
+    assert bench.openai.speech[0]["text"] == "плюс 5 и 2 плюс 2"
+
+
+@pytest.mark.parametrize("status, phrase", [(401, "bad_key"), (403, "bad_key"), (429, "quota"), (400, "error")])
+@pytest.mark.parametrize("midway", [False, True])
+def test_yandex_speech_errors(bench, status, phrase, midway):
+    if midway:
+        bench.openai.yandex_stream_error = {"httpCode": status, "message": "failed"}
+    else:
+        bench.openai.speech_status = status
+
+    async def scenario():
+        async with bench.running(**YANDEX) as box:
             with pytest.raises(VoiceError) as caught:
                 async for _ in box._tts.synthesize("Привет"):
                     pass
