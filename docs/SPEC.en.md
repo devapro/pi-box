@@ -1,0 +1,222 @@
+# pi-box: a voice agent on Raspberry Pi 4 (2 GB)
+
+[Русский](SPEC.md) | **English**
+
+Status: v1, 2026-12-24, implemented. The mark **[verify]** means that a fact comes from documentation or someone else's experience and has not been checked on the target hardware. What changed during implementation is collected in [section 12](#12-changes-during-implementation).
+
+## 1. Goal
+
+A box with a microphone and a speaker. The user says the wake word, asks a question in Russian and hears the answer. The "brain" is Hermes Agent with a cloud LLM.
+
+**Acceptance criterion:** on a clean Raspberry Pi OS Lite 64-bit (Debian 13 trixie), over SSH:
+
+```bash
+git clone https://github.com/devapro/pi-box.git && cd pi-box
+cp .env.example .env && nano .env     # only OPENAI_API_KEY is required
+./install.sh
+```
+
+After this (and an automatic reboot if I2S changed) the agent works on its own and starts at every power-on. There are no other manual steps.
+
+### Included in v1
+- Activation by voice and button, dialogue in Russian, spoken answers.
+- Web search and page reading, a browser for complex sites.
+- A general agent: Hermes memory and skills.
+- Internet radio, streams, audio files, audio downloads.
+- Cloud STT/TTS from OpenAI; TTS can be switched to Yandex SpeechKit or local Piper.
+
+### Not included in v1 (but the architecture must not get in the way)
+- Email, Telegram, MCP. They are connected through Hermes; the voice daemon knows nothing about them.
+- Voice barge-in and echo cancellation, a local LLM, local STT.
+- Training your own wake word (you can supply a model file).
+
+## 2. Decisions
+
+| Topic | Decision | Why |
+|---|---|---|
+| Harness | Hermes Agent, pinned version (v1.1.0 as of this specification) | Memory, skills, MCP, Telegram, HTTP API |
+| Voice | Our own `pibox` daemon | The Hermes wake word does not work in the background gateway |
+| STT | OpenAI `gpt-transcribe` ($0.0045/min) | Recommended by OpenAI; `whisper-1` and `gpt-4o-*-transcribe` shut down on 2027-02-26 |
+| TTS | OpenAI `gpt-realtime-2.1-mini` through the Realtime API | `tts-1`, `tts-1-hd`, `gpt-4o-mini-tts` **shut down on 2027-01-06** |
+| Backup TTS | Piper `ru_RU-dmitri-medium` (CC0) | Works offline, selected in `.env` |
+| Search | Hermes `web_search` / `web_extract`, keyless mode | No browser needed for search |
+| Browser | Lightpanda through its own MCP server | Tens of MB of memory. Chromium is not supported, see section 9 |
+| Music | Our own player in `pibox`, tools for Hermes through MCP | Only one program can open the sound card |
+| Volume, Bluetooth, camera | Tools of the same `pibox` MCP server, no plugin or separate agent | `pibox` owns the speaker, a Hermes plugin runs in another process; the model sees an image from MCP directly |
+| Smart home | Tuya API for device owners, tools in `pibox` | One key, no Home Assistant and no new dependencies. Home Assistant is too heavy for a 2 GB board, and local `tinytuya` still needs keys from the cloud |
+| Bluetooth sound | BlueZ and BlueALSA | System services, ~2 MB. PipeWire needs a user session and may take over the I2S card |
+| During the answer | The microphone is not listened to, the button stops | No echo cancellation needed |
+
+## 3. Architecture
+
+```
+INMP441 ─► ALSA ─► pibox: wake word ─► recording+VAD ─► STT (OpenAI)
+                     ▲                                  │ text
+button GPIO17 ───────┤                                  ▼
+                     │               Hermes gateway 127.0.0.1:8642 ─► LLM, search, browser
+                     │                                  │ text stream
+MAX98357A ◄─ ALSA ◄──┴── TTS sentence by sentence ◄─────┘
+```
+
+Two systemd services: `pibox-hermes` (the gateway with the API server) and `pibox` (voice). `pibox` survives a Hermes restart and loss of the network.
+
+### pibox states
+
+| State | Event | Transition |
+|---|---|---|
+| IDLE | wake word or button | LISTENING, signal |
+| LISTENING | end of speech (~0.8 s of silence) | THINKING, signal |
+| LISTENING | no speech for 6 s | IDLE |
+| LISTENING | button | IDLE |
+| THINKING | the sound of the first sentence arrived | SPEAKING |
+| THINKING / SPEAKING | button | request and sound cancelled, IDLE |
+| SPEAKING | end of the answer | LISTENING without the wake word for `FOLLOWUP_SECONDS`, then IDLE |
+| any | error | a short phrase or signal, IDLE |
+
+Music plays only in IDLE. Leaving it for any reason stops the music and releases the sound card; returning resumes it: a file from the same place, a live stream anew. The button during a conversation turns off the music too. If music is on, IDLE comes right after the answer, without waiting for a follow-up.
+
+- In THINKING and SPEAKING the microphone sound is read and discarded. The buffer is cleared before LISTENING so that the assistant does not hear its own tail.
+- LEDs: "listening" is on while recording; "preparing the answer" is on in THINKING; while Hermes is not responding (starting, restarting, failed), both blink twice a second in IDLE; in other states both are off.
+- The button stops the sound within 200 ms and stops the run in Hermes rather than just dropping the connection.
+- If there is no answer for more than ~4 s, a short waiting signal sounds.
+- Error phrases (no network, wrong key) must sound without a network too: pre-recorded files or signals.
+- The Hermes session continues between turns; a new one starts after `SESSION_IDLE_MINUTES` of silence. Hermes manages long-term memory.
+
+## 4. Hardware
+
+| Signal | GPIO (pin) | INMP441 #1 | INMP441 #2 (opt.) | MAX98357A |
+|---|---|---|---|---|
+| BCLK | 18 (12) | SCK | SCK | BCLK |
+| LRCLK | 19 (35) | WS | WS | LRC |
+| Input | 20 (38) | SD | SD | – |
+| Output | 21 (40) | – | – | DIN |
+| Amplifier enable | 16 (36) | – | – | SD |
+| Power | – | 3.3 V (1) | 3.3 V (1) | 5 V (2) |
+| Channel | – | L/R → GND | L/R → 3.3 V | – |
+| Button | 17 (11) | between GPIO17 and GND, internal pull-up | | |
+| "Listening" LED | 23 (16) | GPIO → 330 Ohm → LED → GND (20) | | |
+| "Preparing the answer" LED | 24 (18) | GPIO → 330 Ohm → LED → GND (20) | | |
+
+- Power the INMP441 from 3.3 V only. Common ground. Speaker 4–8 Ohm. Short I2S wires. A ~100 kOhm resistor to ground is desirable on the microphones' SD line.
+- `config.txt`: `dtparam=i2s=on`, `dtparam=audio=off`, `dtoverlay=googlevoicehat-soundcard`. **Do not add** the `max98357a` overlay: according to a forum, they did not work together.
+- The driver provides only 48 kHz, stereo, S32_LE in both directions. Resampling to 16 kHz mono is required. Look up the card by name, not by number.
+- Two microphones in v1: one channel or the average is used (`MIC_CHANNEL=left|right|mix`). Operation of a pair **[verify]**.
+
+## 5. Components
+
+**Wake word.** `pymicro-wakeword` (an aarch64 build exists, glibc ≥ 2.35). By default the built-in "hey jarvis" model, so that everything works right away. `WAKE_MODEL=/path/model.json` plugs in your own model, for example the Russian "Джарвис" from [microwakeword-trainer](https://github.com/interkelstar/microwakeword-trainer) (8–14 h of training on a CPU, on a PC). Optionally `WAKE_ENGINE=vosk`: any Russian word without training, at the cost of ~200 MB of RAM and a noticeable load. The full dictionary is used: with a one-word grammar Vosk falsely triggered on 4 of 7 ordinary phrases, with the full one on none.
+
+**End of speech.** `pymicro-vad`, without torch.
+
+**STT.** Interface `transcribe(pcm) -> str`. The language is set to `ru`, with a hint containing the agent's name. Recordings that are too short and empty results are not sent to Hermes.
+
+**Hermes.** The API is only on 127.0.0.1, the installer generates the key. Runs are started through the Runs API: it has an event stream and a server-side stop (`POST /v1/runs/{id}/stop`). Provider `openai-api`, tools: web, terminal, files, skills, tasks, memory, schedule. Update only through `./pibox update`: the `hermes update` command would break the pinned version. The instruction for voice: answer in Russian, briefly, without markdown, links or tables, and write numbers so that they are easy to read aloud.
+
+**TTS.** Interface `synthesize(text) -> PCM stream`. The text is split into sentences and cleaned of markdown and URLs. OpenAI: Realtime API, one connection for the duration of the answer, an instruction to read the text verbatim and add nothing. A Realtime model is conversational, so verbatim reading **[verify]**. On an OpenAI error, switch to Piper if it is installed.
+
+**OpenRouter.** Model: the `openrouter` provider in Hermes. Recognition: the same `/audio/transcriptions` as OpenAI. Voice: `/audio/speech` in PCM format, one request per sentence; `google/gemini-3.8-flash-lite-tts` by default. The OpenRouter documentation does not state the PCM rate for every model; if the response does not name it, 24 kHz is assumed. With a real key **[verify]**, including the effect of `LLM_REASONING`.
+
+**Yandex SpeechKit.** Voice only, `TTS_ENGINE=yandex`. REST API v3, `POST /tts/v3/utteranceSynthesis` for each sentence; the response is lines of JSON with base64 PCM. v3 rather than v1, because most voices exist only there. 48 kHz is requested and halved. `unsafeMode` lifts the limit of 250 characters and 24 seconds; long text is billed as several requests. "+" is replaced with a word: in SpeechKit markup it marks stress. The key belongs to a service account, so `folderId` is not needed. With a real key **[verify]**.
+
+**Music.** `pibox_voice/player.py`: `ffmpeg` decodes in a separate process, and the sound goes through the same `Speaker` as speech. `media.py`: search in Radio Browser and archive.org, the `~/pibox-workspace/music` folder, downloads (up to 500 MB per file, at least 1 GB stays free on the card, the result is checked with `ffprobe`). `tools.py`: an MCP server on 127.0.0.1:8650 with the Hermes API key and the tools `radio_search`, `favorites`, `radio_blacklist`, `music_search`, `library`, `play`, `control`, `status`, `download`, `volume`, `bluetooth`, `look`. The server is stateless, so restarting `pibox` does not break the connection with Hermes. A live stream reconnects after a drop, up to 6 attempts in a row.
+
+**Volume.** `volume.py`: overall (`all`, not below 10) and music relative to it, applied on the fly. `memory.py` keeps them, the last speaker and the favourite and excluded stations (`stations.py`) in `/var/lib/pibox/memory.json`. A saved value applies until the number in `.env` changes.
+
+**Bluetooth.** `bluetooth.py` talks to BlueZ over D-Bus. A number refers to the last list read out; `pibox` remembers the addresses. Pairing is without a PIN or with `0000`, requests from other devices are rejected; only devices with an audio profile are connected. `Speaker` can change the output in the middle of a stream; if `aplay` on Bluetooth ends with an error, the amplifier plays the rest. Speakers that come and go by themselves are noticed through the BlueALSA channel list every 3 seconds. Volume is controlled only on our side, the BlueALSA volume is left alone. A headset microphone is not used: its quality is telephone grade, and the wake word would need a permanent voice channel.
+
+**Camera.** `camera.py` runs `rpicam-still` for every picture and takes the JPEG from stdout, so `pibox` writes nothing to the card. 1024 pixels wide, 1536 for small text. A separate agent for the camera is not needed: it would add at least two calls to the model, and with the way Hermes is run now its answer would arrive after the end of the conversation. A model without image support gets only the path to the file.
+
+**Smart home.** `home.py` is a client of the [Tuya API](https://github.com/tuya/tuya-openclaw-skills); the tools `home_devices`, `home_state` and `home_control` exist only when `TUYA_API_KEY` is filled in. An action is translated into property codes using the device model with its limits and scale. Commands are sent 0.5 s apart, and the state is read again after each: a reply from Tuya only means "accepted". The device list is kept for a minute. The API is a trial, so all exchange with Tuya is in one file. With a real key **[verify]**.
+
+Ready-made Hermes plugins did not fit (v1.1.0 catalogue): `spotify` requires Premium and controls other devices, `tidal` and `pandora` require an account and open the sound card themselves, and there is no plugin for ordinary internet radio played on the board. YouTube through `yt-dlp` was not added: it needs constant updates and a JavaScript engine, and downloading breaks the terms of service.
+
+**Browser.** `BROWSER_ENGINE=lightpanda|none`. Hermes starts `lightpanda mcp` and sees only page reading and form handling. Private addresses are blocked (`--block-private-networks`), telemetry is off, and the process ends after 10 minutes of inactivity. There are no screenshots.
+
+## 6. Memory
+
+| Process | Estimate |
+|---|---|
+| OS | ~200 MB |
+| Hermes | ~510 MB, peak 545 MB |
+| pibox | ~50 MB; ~210 MB with Vosk; Piper adds ~190 MB while speaking |
+| Lightpanda | ~25 MB on a simple page |
+| ffmpeg | ~55 MB while music plays |
+
+Everything except the OS was measured on x86_64 in a container; on the Pi **[verify]**. Enable zram. Set `MemoryHigh`/`MemoryMax` for the services so that the browser does not take the voice down: `pibox` is protected from the OOM killer more strongly than Hermes. The Pi firmware disables memory accounting, so the installer adds `cgroup_enable=memory` to `cmdline.txt`.
+
+## 7. Settings (`.env`)
+
+A key is required for every cloud in use: `OPENAI_API_KEY`, `OPENROUTER_API_KEY`, `YANDEX_API_KEY` (voice only). The cloud is chosen separately for the model, recognition and voice: `LLM_PROVIDER`, `STT_PROVIDER`, `TTS_ENGINE`. Everything else has working defaults and a comment in Russian: the LLM, STT and TTS models and the voice, the wake word engine and sensitivity, `FOLLOWUP_SECONDS`, `SESSION_IDLE_MINUTES`, `MIC_CHANNEL`, microphone gain, volume, `MUSIC_VOLUME`, `CAMERA_ROTATION`, `BUTTON_GPIO`, `LED_LISTEN_GPIO`, `LED_THINK_GPIO`, `TUYA_API_KEY`, `TUYA_BASE_URL`, `TUYA_ALLOW_RISKY`, `DASHBOARD_ACCESS` and `DASHBOARD_PASSWORD`, `BROWSER_ENGINE`, an optional search key, the answer size limit.
+
+The default LLM is `gpt-6-luna` ($0.10 / $0.50 per 1M tokens): inexpensive and present in the Hermes model list for an OpenAI key. Quality of tool calls **[verify]**.
+
+## 8. Installation and operation
+
+`install.sh`:
+1. Checks the architecture (aarch64), OS version, disk space, and that `.env` exists and is filled in. Errors are clear and in Russian.
+2. Is idempotent: a repeated run repairs and updates without erasing Hermes memory or the user's edits.
+3. Makes a backup before editing `config.txt` and keeps its lines in a marked block.
+4. Runs non-interactively except for the sudo password. A dropped SSH connection does not break the result: a repeated run continues.
+5. Installs pinned versions and verifies checksums of downloaded binaries where they are published.
+6. If I2S changed, warns and reboots after 10 s (`--no-reboot` turns this off).
+7. Installs Hermes in stages, without the `products` stage: building the terminal and web interfaces takes more than a gigabyte of memory and is not needed here.
+8. `--test` skips the board check, I2S, systemd and the reboot: for a container.
+
+By default (`DASHBOARD_ACCESS=ssh`) the Hermes dashboard is started by `./pibox dashboard`: on demand, until the command is stopped, and only on 127.0.0.1. With `DASHBOARD_ACCESS=network` it runs as the `pibox-dashboard` service on 0.0.0.0:9119, that is, in all of the board's networks including VPN, with a `DASHBOARD_PASSWORD` login. The service waits for `pibox-hermes` to be ready and restarts together with it: without a running gateway the dashboard would start a second one. Its web interface is built in advance (`deploy/build-dashboard.sh`, the archive is in the repository); nothing is built on the board.
+
+The `./pibox` maintenance command: `status`, `logs`, `restart`, `doctor` (sound, microphone, key, Hermes, camera, Bluetooth, smart home, memory), `test-audio`, `test-leds`, `dashboard`, `say "text"`, `ask "question"` (without the microphone), `hermes ...`, `update`, `uninstall`.
+
+## 9. Security
+
+- The agent runs commands as an ordinary user without passwordless sudo. The service runs with `NoNewPrivileges`, system directories are read-only.
+- Dangerous commands are forbidden. `approvals.unattended_mode: deny` has no effect on the Runs API: such runs wait for approval. So `approvals.mode: manual` is set, and `pibox` answers `deny` to every request. The `smart` mode does not fit: the model would make the decision.
+- Hermes judges whether a command is dangerous by patterns; this is not a sandbox.
+- Chromium is not supported: Hermes controls it only through `browser_exec`, that is, it runs arbitrary Python from the model on the board. Allowing it would mean lifting the previous ban.
+- The Hermes dashboard gives full access to the agent and keys, so by default it listens only on 127.0.0.1, opens through an SSH tunnel with a one-time link and does not run as a service. The owner opens it to the network (`DASHBOARD_ACCESS=network`), and only with a password of at least 10 characters: without it neither pi-box nor the dashboard will start. Hermes limits the number of login attempts. There is no encryption, and the port must not be forwarded to the internet.
+- The player opens local files only from the music folder and writes downloads there too. A remote playlist cannot make it open a local file.
+- A Bluetooth keyboard cannot be connected through the tool: it could type commands. An agent with a terminal is technically able to bypass this and the camera restrictions, see "this is not a sandbox".
+- Every picture taken with the `look` tool is noticeable: both LEDs and a click. A copy stays in the Hermes cache for up to 24 hours.
+- Code, not the model, decides what can be controlled in the smart home: locks, alarms and cameras are forbidden; risky and unfamiliar categories work only from `TUYA_ALLOW_RISKY` and after the word "подтверждаю" ("I confirm") in the user's next phrase. The agent cannot confirm for the user.
+- `.env` has 600 permissions and is not in git. Keys are not written to the log.
+- Voice recordings are not saved to disk. Sound goes to OpenAI only after activation. The README tells the user that the voice is synthesised.
+- Web page content is untrusted. Review the permissions before connecting email and Telegram: such access combined with reading the web creates a risk of leaks through planted instructions.
+
+## 10. Verification
+
+**Without hardware (required before delivery):** unit tests of the state machine, sentence splitting, resampling and `.env` parsing; an end-to-end test with fake STT, TTS, Hermes and sound, including the button in every state; a shell linter; installation in a Debian trixie container, including a repeated run; starting a real Hermes gateway.
+
+**On the Pi (done by the owner):**
+
+| Measurement | Target |
+|---|---|
+| End of speech → first sound, simple question | ≤ 3 s |
+| Reaction to the button | ≤ 200 ms |
+| Free memory when idle | ≥ 700 MB |
+| Activation from 2 m | ≥ 9 of 10 |
+| False activations | ≤ 1 a day |
+| Verbatim TTS | 20 phrases with nothing made up |
+| Activation over music with `MUSIC_VOLUME=60` | ≥ 7 of 10 from 1 m |
+| Bluetooth: pairing, start of the first word, stopping with the button | the word is not cut off, ≤ 500 ms |
+| Bluetooth: 10 minutes of music on 2.4 and 5 GHz Wi-Fi | no interruptions |
+| Bluetooth: turn the speaker off during music; reboot the board | sound on the amplifier; the speaker is back |
+| Smart home: 10 commands to ordinary devices, 3 with confirmation | carried out correctly, ≤ 8 s |
+| Camera: question → answer; reading text from 30 cm | ≤ 8 s; the text is correct |
+
+## 11. Next
+
+1. Measurements on the Pi, tuning the thresholds.
+2. A Russian wake word.
+3. Telegram, then email and MCP through Hermes, with a review of permissions.
+4. Echo cancellation and voice barge-in.
+
+## 12. Changes during implementation
+
+| Was | Became | Why |
+|---|---|---|
+| `BROWSER_ENGINE=chromium` | removed | `browser_exec` runs arbitrary Python and requires approval |
+| Browser inside Hermes | Lightpanda through MCP | the same restriction applies to any built-in browser |
+| `approvals.unattended_mode: deny` | `manual` and an automatic refusal from `pibox` | the first setting has no effect on the Runs API |
+| Vosk with a limited dictionary | full dictionary | false activations |
+| `hermes` service | `pibox-hermes` | during migration Hermes deletes a foreign `hermes.service` |
+| Full Hermes installation | without the `products` stage | memory during the build |
+| – | `security.allow_lazy_installs: false` | otherwise Hermes downloads Google and mobile app plugins in the background by itself. For Telegram and other add-ons the setting may have to be turned on |
