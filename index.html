@@ -1,0 +1,385 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>pi-box: a voice assistant on a Raspberry Pi 4</title>
+<meta name="description" content="A Russian-speaking voice assistant on a Raspberry Pi 4. Wake word or button, Hermes Agent, OpenAI, OpenRouter or Yandex voice, radio, camera and Tuya smart home.">
+<link rel="canonical" href="https://devapro.github.io/pi-box/">
+<link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+<meta name="theme-color" content="#0c4a35">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="pi-box">
+<meta property="og:title" content="pi-box: a voice assistant on a Raspberry Pi 4">
+<meta property="og:description" content="A Russian-speaking voice assistant you wire up yourself. Голосовой помощник, который вы собираете сами.">
+<meta property="og:url" content="https://devapro.github.io/pi-box/">
+<meta property="og:image" content="https://devapro.github.io/pi-box/assets/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Illustration: a Raspberry Pi 4 wired to a microphone, two LEDs, an amplifier, a speaker and a button">
+<meta property="og:locale" content="en_US">
+<meta property="og:locale:alternate" content="ru_RU">
+<meta name="twitter:card" content="summary_large_image">
+<script>
+/* Pick the language before the first paint: link hash, then saved choice, then browser, then English. */
+(function(){
+  var r=document.documentElement,h=location.hash.match(/^#(en|ru)(-|$)/),s=null;
+  try{s=localStorage.getItem('pibox-lang')}catch(e){}
+  var l=h?h[1]:(s==='ru'||s==='en')?s:/^ru\b/i.test((navigator.languages&&navigator.languages[0])||navigator.language||'')?'ru':'en';
+  r.lang=l;r.classList.add('js');
+})();
+</script>
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<a class="skip" href="#en-talk" data-l="en">Skip to content</a>
+<a class="skip" href="#ru-talk" data-l="ru" lang="ru">К содержанию</a>
+
+<header class="board">
+  <div class="wrap top">
+    <a class="brand" href="https://github.com/devapro/pi-box">pi-box</a>
+    <nav data-l="en" aria-label="Sections"><a href="#en-ask">What to ask</a><a href="#en-hardware">Hardware</a><a href="#en-install">Installation</a><a href="#en-privacy">Privacy</a></nav>
+    <nav data-l="ru" lang="ru" aria-label="Разделы"><a href="#ru-ask">Что спросить</a><a href="#ru-hardware">Железо</a><a href="#ru-install">Установка</a><a href="#ru-privacy">Приватность</a></nav>
+    <div class="lang" role="group" aria-label="Language / Язык">
+      <a href="#en" hreflang="en" lang="en" aria-label="EN, English">EN</a>
+      <a href="#ru" hreflang="ru" lang="ru" aria-label="RU, Русский">RU</a>
+    </div>
+  </div>
+  <div class="wrap hero">
+    <div>
+      <div id="en" data-l="en">
+        <h1>A voice assistant you wire up yourself</h1>
+        <p class="lead">pi-box turns a Raspberry Pi 4, a microphone and a speaker into an assistant that searches the web, plays radio, looks through a camera and controls your smart home.</p>
+        <p class="note"><strong>It listens and speaks in Russian.</strong> Its error messages, settings comments and command output are in Russian too. The voice is computer generated.</p>
+        <p class="actions"><a class="btn main" href="#en-install">Install it</a><a class="btn" href="https://github.com/devapro/pi-box">Source on GitHub</a></p>
+      </div>
+      <div id="ru" data-l="ru" lang="ru">
+        <h1>Голосовой помощник, который вы собираете сами</h1>
+        <p class="lead">pi-box превращает Raspberry Pi 4, микрофон и динамик в помощника: он ищет в интернете, включает радио, смотрит через камеру и управляет умным домом.</p>
+        <p class="note">Понимает русскую речь и отвечает по-русски. Голос помощника синтезирован компьютером.</p>
+        <p class="actions"><a class="btn main" href="#ru-install">Установить</a><a class="btn" href="https://github.com/devapro/pi-box">Код на GitHub</a></p>
+      </div>
+    </div>
+      <svg class="kit" viewBox="0 0 640 590" aria-hidden="true" focusable="false">
+      <rect x="30" y="384" width="520" height="190" rx="14" fill="#083626" stroke="#b9d3c6" stroke-width="2"/>
+      <g fill="none" stroke="#b9d3c6" stroke-width="2"><circle cx="48" cy="556" r="7"/><circle cx="430" cy="556" r="7"/><circle cx="430" cy="402" r="7"/></g>
+      <rect x="60" y="398" width="343" height="36" rx="3" fill="#14191b"/>
+      <g fill="#e8c468"><circle cx="70" cy="424" r="4"/><circle cx="70" cy="408" r="4"/><circle cx="87" cy="424" r="4"/><circle cx="87" cy="408" r="4"/><circle cx="104" cy="424" r="4"/><circle cx="104" cy="408" r="4"/><circle cx="121" cy="424" r="4"/><circle cx="121" cy="408" r="4"/><circle cx="138" cy="424" r="4"/><circle cx="138" cy="408" r="4"/><circle cx="155" cy="424" r="4"/><circle cx="155" cy="408" r="4"/><circle cx="172" cy="424" r="4"/><circle cx="172" cy="408" r="4"/><circle cx="189" cy="424" r="4"/><circle cx="189" cy="408" r="4"/><circle cx="206" cy="424" r="4"/><circle cx="206" cy="408" r="4"/><circle cx="223" cy="424" r="4"/><circle cx="223" cy="408" r="4"/><circle cx="240" cy="424" r="4"/><circle cx="240" cy="408" r="4"/><circle cx="257" cy="424" r="4"/><circle cx="257" cy="408" r="4"/><circle cx="274" cy="424" r="4"/><circle cx="274" cy="408" r="4"/><circle cx="291" cy="424" r="4"/><circle cx="291" cy="408" r="4"/><circle cx="308" cy="424" r="4"/><circle cx="308" cy="408" r="4"/><circle cx="325" cy="424" r="4"/><circle cx="325" cy="408" r="4"/><circle cx="342" cy="424" r="4"/><circle cx="342" cy="408" r="4"/><circle cx="359" cy="424" r="4"/><circle cx="359" cy="408" r="4"/><circle cx="376" cy="424" r="4"/><circle cx="376" cy="408" r="4"/><circle cx="393" cy="424" r="4"/><circle cx="393" cy="408" r="4"/></g>
+      <rect x="150" y="462" width="74" height="74" rx="4" fill="#aeb9bd"/><rect x="250" y="470" width="52" height="58" rx="3" fill="#14191b"/>
+      <g fill="#aeb9bd"><rect x="478" y="396" width="86" height="50" rx="3"/><rect x="478" y="456" width="86" height="50" rx="3"/><rect x="478" y="516" width="86" height="46" rx="3"/></g>
+      <text x="322" y="506" font-size="22">Raspberry Pi 4</text>
+      <path class="wire" stroke="#f04a4a" d="M494 252C494 225 500 215 505 200"/><path class="wire" stroke="#20282c" d="M524 252C524 225 530 215 535 200"/>
+      <g><circle class="ring" cx="520" cy="116" r="108" fill="none" stroke="#e8c468" stroke-width="3"/><circle class="ring r2" cx="520" cy="116" r="116" fill="none" stroke="#e8c468" stroke-width="2"/>
+      <circle cx="520" cy="116" r="94" fill="#aeb9bd"/><circle cx="520" cy="116" r="80" fill="#1b2225"/><circle cx="520" cy="116" r="66" fill="#2c363a"/><circle cx="520" cy="116" r="50" fill="#232c2f"/><circle cx="520" cy="116" r="26" fill="#4a575c"/></g>
+      <g fill="#083626"><circle cx="458" cy="54" r="4"/><circle cx="582" cy="54" r="4"/><circle cx="458" cy="178" r="4"/><circle cx="582" cy="178" r="4"/></g>
+      <path class="wire" stroke="#ff9d1c" d="M70 424C70 304 130 290 130 170"/>
+      <path class="wire" stroke="#20282c" d="M172 408C172 288 143 290 143 170"/>
+      <path class="wire" stroke="#20282c" d="M172 408C172 288 78 290 78 170"/>
+      <path class="wire" stroke="#4aa3f0" d="M155 408C155 288 104 290 104 170"/>
+      <path class="wire" stroke="#4cc763" d="M359 424C359 304 91 290 91 170"/>
+      <path class="wire" stroke="#c86be0" d="M376 408C376 288 117 290 117 170"/>
+      <path class="wire" stroke="#f04a4a" d="M70 408C70 363 560 375 560 330"/>
+      <path class="wire" stroke="#20282c" d="M104 408C104 363 542 375 542 330"/>
+      <path class="wire" stroke="#4aa3f0" d="M155 408C155 363 470 375 470 330"/>
+      <path class="wire" stroke="#4cc763" d="M359 424C359 372 452 382 452 330"/>
+      <path class="wire" stroke="#c77a4a" d="M393 408C393 363 488 375 488 330"/>
+      <path class="wire" stroke="#27b3c4" d="M359 408C359 363 524 375 524 330"/>
+      <path class="wire" stroke="#20282c" d="M138 424C138 372 58 382 58 330"/>
+      <path class="wire" stroke="#27b3c4" d="M155 424C155 372 88 382 88 330"/>
+      <path class="wire" stroke="#8bd450" d="M189 408C189 291 272 313 272 196"/>
+      <path class="wire" stroke="#ffb02e" d="M206 408C206 291 338 313 338 196"/>
+      <path class="wire" stroke="#20282c" d="M223 408C223 300 256 320 256 212"/>
+      <path class="wire" stroke="#20282c" d="M223 408C223 300 322 320 322 212"/>
+      <circle cx="110" cy="122" r="56" fill="#4b3a9c" stroke="#e8c468" stroke-width="2"/><rect x="84" y="86" width="52" height="38" rx="3" fill="#c9d1d4"/><circle cx="110" cy="105" r="5" fill="#14191b"/>
+      <g fill="#e8c468"><circle cx="78" cy="156" r="4.5"/><circle cx="91" cy="156" r="4.5"/><circle cx="104" cy="156" r="4.5"/><circle cx="117" cy="156" r="4.5"/><circle cx="130" cy="156" r="4.5"/><circle cx="143" cy="156" r="4.5"/></g>
+      <rect x="74" y="158" width="8" height="18" rx="1.5" fill="#14191b"/>
+      <rect x="87" y="158" width="8" height="18" rx="1.5" fill="#14191b"/>
+      <rect x="100" y="158" width="8" height="18" rx="1.5" fill="#14191b"/>
+      <rect x="113" y="158" width="8" height="18" rx="1.5" fill="#14191b"/>
+      <rect x="126" y="158" width="8" height="18" rx="1.5" fill="#14191b"/>
+      <rect x="139" y="158" width="8" height="18" rx="1.5" fill="#14191b"/>
+      <text x="110" y="52" text-anchor="middle" font-size="22">INMP441</text>
+      <rect x="436" y="246" width="140" height="78" rx="6" fill="#4b3a9c" stroke="#e8c468" stroke-width="2"/><rect x="484" y="258" width="44" height="22" rx="3" fill="#2f9e44"/><text x="506" y="302" text-anchor="middle" font-size="18">MAX98357A</text>
+      <rect x="448" y="316" width="8" height="18" rx="1.5" fill="#14191b"/>
+      <rect x="466" y="316" width="8" height="18" rx="1.5" fill="#14191b"/>
+      <rect x="484" y="316" width="8" height="18" rx="1.5" fill="#14191b"/>
+      <rect x="502" y="316" width="8" height="18" rx="1.5" fill="#14191b"/>
+      <rect x="520" y="316" width="8" height="18" rx="1.5" fill="#14191b"/>
+      <rect x="538" y="316" width="8" height="18" rx="1.5" fill="#14191b"/>
+      <rect x="556" y="316" width="8" height="18" rx="1.5" fill="#14191b"/>
+      <rect x="38" y="262" width="70" height="66" rx="8" fill="#aeb9bd"/><circle cx="73" cy="295" r="24" fill="#14191b"/><circle cx="73" cy="293" r="19" fill="#e24b3b"/>
+      <circle class="glow g-listen" cx="264" cy="128" r="46" fill="url(#ga)"/>
+      <path d="M256 156V210M272 156V194" stroke="#c9d1d4" stroke-width="3" fill="none"/><path d="M245 152V118a19 19 0 0 1 38 0V152Z" fill="#7fe05a"/><rect x="241" y="150" width="46" height="9" rx="2" fill="#7fe05a"/><path d="M254 142V120a10 10 0 0 1 6-9" stroke="#fff" stroke-opacity=".6" stroke-width="3" fill="none" stroke-linecap="round"/>
+      <circle class="glow g-think" cx="330" cy="128" r="46" fill="url(#gb)"/>
+      <path d="M322 156V210M338 156V194" stroke="#c9d1d4" stroke-width="3" fill="none"/><path d="M311 152V118a19 19 0 0 1 38 0V152Z" fill="#ffb02e"/><rect x="307" y="150" width="46" height="9" rx="2" fill="#ffb02e"/><path d="M320 142V120a10 10 0 0 1 6-9" stroke="#fff" stroke-opacity=".6" stroke-width="3" fill="none" stroke-linecap="round"/>
+      <g font-size="21" text-anchor="middle"><g data-l="en"><text x="254" y="74">listening</text><text x="345" y="74">preparing</text></g><g data-l="ru" lang="ru"><text x="254" y="74">слушает</text><text x="340" y="74">готовит</text></g></g>
+      <defs><radialGradient id="ga"><stop offset=".25" stop-color="#b6ff8f"/><stop offset="1" stop-color="#7fe05a" stop-opacity="0"/></radialGradient><radialGradient id="gb"><stop offset=".25" stop-color="#ffd98a"/><stop offset="1" stop-color="#ffb02e" stop-opacity="0"/></radialGradient></defs>
+      </svg>
+  </div>
+</header>
+
+<!-- ===================== English ===================== -->
+<main data-l="en">
+  <div class="status"><p class="wrap"><strong>Project status:</strong> the software has been tested on a PC with fake services and in a Debian container. It has not yet been tested on a real Raspberry Pi with real keys. The <a href="https://github.com/devapro/pi-box/blob/main/docs/SPEC.en.md#10-verification">specification</a> lists what has to be checked.</p></div>
+
+  <section id="en-talk" class="wrap">
+    <h2>How a conversation goes</h2>
+    <p class="intro">Two LEDs and a few short tones tell you whose turn it is.</p>
+    <ul class="legend">
+      <li style="--c:var(--led-on)">“Listening” LED</li>
+      <li style="--c:var(--led-think)">“Preparing the answer” LED</li>
+      <li style="--c:var(--speak)">Speaker</li>
+    </ul>
+    <ol class="timing">
+      <li><div class="lanes" aria-hidden="true"><i></i><i></i><i></i></div><div class="say"><h3>Wake it</h3><p>Say “Hey Jarvis” or press the button. The wake word is detected on the board itself.</p></div></li>
+      <li><div class="lanes" aria-hidden="true"><i class="l"></i><i></i><i class="tone"></i></div><div class="say"><h3>Ask</h3><p>Two rising notes sound and the first LED turns on. Ask in Russian; a pause ends your question.</p></div></li>
+      <li><div class="lanes" aria-hidden="true"><i></i><i class="t"></i><i class="beep"></i></div><div class="say"><h3>Wait</h3><p>A short beep, and the second LED turns on. A quiet double beep every few seconds means “still thinking”.</p></div></li>
+      <li><div class="lanes" aria-hidden="true"><i></i><i></i><i class="s"></i></div><div class="say"><h3>Listen</h3><p>It answers aloud. It does not hear you now, so press the button if you want to stop it.</p></div></li>
+      <li><div class="lanes" aria-hidden="true"><i class="l"></i><i></i><i class="tone"></i></div><div class="say"><h3>Go on</h3><p>The two notes sound again: for 6 seconds you can continue without the wake word.</p></div></li>
+    </ol>
+    <p class="after">The thinking is done by <a href="https://github.com/NousResearch/hermes-agent">Hermes Agent</a> with a cloud model. It remembers a conversation for 15 minutes and writes important things to long-term memory. Say “Hey Jarvis” with an English pronunciation, or <a href="https://github.com/devapro/pi-box/blob/main/docs/wake-word.en.md">set up your own wake word</a>, such as the Russian «Джарвис».</p>
+  </section>
+
+  <section id="en-ask" class="wrap">
+    <h2>What you can ask</h2>
+    <p class="intro">Ask in ordinary words, in Russian. Here are some phrases with translations.</p>
+    <div class="rows">
+      <div class="row"><h3>Music and radio</h3><div>
+        <ul class="phrases">
+          <li><q lang="ru">Включи радио Маяк</q><span>Turn on Radio Mayak</span></li>
+          <li><q lang="ru">Сохрани эту станцию в избранное</q><span>Save this station to favourites</span></li>
+          <li><q lang="ru">Найди ноктюрны Шопена и включи</q><span>Find Chopin’s nocturnes and play them</span></li>
+          <li><q lang="ru">Включи мою музыку вперемешку</q><span>Shuffle my music</span></li>
+        </ul>
+        <p class="small">Stations come from the Radio Browser directory, recordings from archive.org, and your own files from a folder on the board. YouTube, Spotify and other subscription services are not supported.</p></div></div>
+      <div class="row"><h3>Smart home</h3><div>
+        <ul class="phrases">
+          <li><q lang="ru">Выключи свет на кухне</q><span>Turn off the kitchen light</span></li>
+          <li><q lang="ru">Поставь кондиционер на двадцать два</q><span>Set the air conditioner to twenty-two</span></li>
+          <li><q lang="ru">Сделай люстру поярче</q><span>Make the chandelier brighter</span></li>
+          <li><q lang="ru">Какая температура в спальне?</q><span>What is the temperature in the bedroom?</span></li>
+        </ul>
+        <p class="small">Controls devices from the Smart Life or Tuya Smart app through the Tuya cloud. Lamp colours and scenes are not supported yet.</p></div></div>
+      <div class="row"><h3>Camera</h3><div>
+        <ul class="phrases">
+          <li><q lang="ru">Посмотри, что у меня в руке</q><span>Look at what I am holding</span></li>
+          <li><q lang="ru">Прочитай, что написано на коробке</q><span>Read what is written on the box</span></li>
+        </ul>
+        <p class="small">The assistant takes a picture and answers from it. The camera is optional, and the model you choose has to understand images.</p></div></div>
+      <div class="row"><h3>Bluetooth speaker</h3><div>
+        <ul class="phrases">
+          <li><q lang="ru">Найди Bluetooth-устройства</q><span>Find Bluetooth devices</span></li>
+          <li><q lang="ru">Подключись к номеру два</q><span>Connect to number two</span></li>
+        </ul>
+        <p class="small">Voice and music move to the speaker or headphones. If they are turned off or go out of range, the sound returns to the amplifier.</p></div></div>
+      <div class="row"><h3>Volume</h3><div>
+        <ul class="phrases">
+          <li><q lang="ru">Поставь громкость сорок</q><span>Set the volume to forty</span></li>
+          <li><q lang="ru">Сделай музыку тише</q><span>Make the music quieter</span></li>
+        </ul></div></div>
+      <div class="row"><h3>Everything else</h3><p>The agent searches the web, opens pages, remembers what matters and can work with files.</p></div>
+    </div>
+  </section>
+
+  <section id="en-hardware" class="wrap">
+    <h2>What you need</h2>
+    <div class="parts">
+      <div><h3>Required</h3><ul>
+        <li>Raspberry Pi 4 (the project targets the 2 GB model), a card of 16 GB or more, a 5 V 3 A power supply and internet access</li>
+        <li>Raspberry Pi OS Lite (64-bit) based on Debian 13 trixie</li>
+        <li>INMP441 microphone</li><li>MAX98357A amplifier and a 4–8 Ohm speaker</li><li>A momentary button</li>
+        <li>An OpenAI or OpenRouter key with a positive balance. Set a spending limit in your account.</li></ul></div>
+      <div><h3>Optional</h3><ul>
+        <li>Two LEDs, each with a 220–470 Ohm resistor</li><li>Raspberry Pi Camera Module 1, 2, 3 or HQ</li><li>A Bluetooth speaker or headphones</li><li>A second INMP441 microphone</li><li>Tuya or Smart Life devices</li></ul></div>
+    </div>
+    <p class="warn"><strong>The INMP441 runs on 3.3 V only.</strong> 5 V will burn it out. Turn off the Raspberry Pi and unplug the power before you connect anything.</p>
+    <figure>
+      <a href="assets/wiring.en.png"><img src="assets/wiring.en.png" width="2130" height="1860" loading="lazy" alt="Wiring diagram: INMP441 microphone, MAX98357A amplifier with speaker, button and two LEDs connected to the Raspberry Pi 4 header"></a>
+      <figcaption>Select the diagram to open it full size. All used pins are listed in the <a href="https://github.com/devapro/pi-box/blob/main/docs/wiring.en.md">wiring guide</a>, and step-by-step assembly is in the <a href="https://github.com/devapro/pi-box/blob/main/README.en.md#wiring">README</a>.</figcaption>
+    </figure>
+  </section>
+
+  <section id="en-install" class="wrap">
+    <h2>Installation</h2>
+    <p class="intro">Connect to the Raspberry Pi over SSH. Installing takes three steps, and the fourth is a check.</p>
+    <ol class="steps">
+      <li><div><h3>Get the code</h3></div><div class="cmd"><pre tabindex="0"><code>sudo apt-get update &amp;&amp; sudo apt-get install -y git
+git clone https://github.com/devapro/pi-box.git &amp;&amp; cd pi-box</code></pre></div></li>
+      <li><div><h3>Add your key</h3><p>Fill in <code>OPENAI_API_KEY</code> or set up OpenRouter. The other settings have working defaults.</p></div><div class="cmd"><pre tabindex="0"><code>cp .env.example .env &amp;&amp; nano .env</code></pre></div></li>
+      <li><div><h3>Run the installer</h3><p>It downloads everything, turns on I2S sound, reboots the board and starts the assistant. If SSH drops, run it again: it continues from where it stopped.</p></div><div class="cmd"><pre tabindex="0"><code>./install.sh</code></pre></div></li>
+      <li><div><h3>Check after the reboot</h3><p><code>doctor</code> checks that everything works. <code>test-audio</code> plays three notes, then records your voice and plays it back.</p></div><div class="cmd"><pre tabindex="0"><code>cd pi-box
+./pibox doctor
+./pibox test-audio</code></pre></div></li>
+    </ol>
+  </section>
+
+  <section id="en-providers" class="wrap">
+    <h2>Choose who thinks, hears and speaks</h2>
+    <p class="intro">Each job has its own setting in <code>.env</code>, so you can mix services. Every cloud you use needs its own key.</p>
+    <div class="rows">
+      <div class="row"><div><h3>Thinks</h3><code>LLM_PROVIDER</code></div><ul class="opts">
+        <li class="def"><code>openai</code>Default, with the <code>gpt-6-luna</code> model</li>
+        <li><code>openrouter</code>Any model there that supports tools</li></ul></div>
+      <div class="row"><div><h3>Hears</h3><code>STT_PROVIDER</code></div><ul class="opts">
+        <li class="def"><code>openai</code>Default</li><li><code>openrouter</code>Uses the same OpenRouter key</li></ul></div>
+      <div class="row"><div><h3>Speaks</h3><code>TTS_ENGINE</code></div><ul class="opts">
+        <li class="def"><code>openai</code>Default</li><li><code>openrouter</code>Speech models that return PCM</li><li><code>yandex</code>Yandex SpeechKit, with a choice of voice, intonation and speed</li><li><code>piper</code>Runs on the board, free and without a network. It is also the fallback when a cloud voice fails.</li></ul></div>
+    </div>
+    <p class="after">Apply changes with <code>./pibox restart</code>. After changing <code>TTS_ENGINE</code>, run <code>./install.sh</code>: it downloads what is needed.</p>
+  </section>
+
+  <section id="en-privacy" class="wrap">
+    <h2>Privacy and security</h2>
+    <div class="rows">
+      <div class="row"><h3>Your voice</h3><p>Before activation, sound does not leave the board and is not stored. After activation, the recorded question goes to OpenAI or OpenRouter. Voice is not written to disk, but Hermes keeps the text of conversations on the board.</p></div>
+      <div class="row"><h3>Other services</h3><p>Search queries go to search services, and searches for stations and recordings go to Radio Browser and archive.org. With the Yandex voice, the text of the answers goes to Yandex Cloud. Smart home commands pass through the Tuya cloud.</p></div>
+      <div class="row"><h3>Camera</h3><p>A picture goes to OpenAI or OpenRouter with your question, and a copy stays on the board for up to 24 hours. Both LEDs are on for every picture taken with the camera tool. The agent can run commands and is technically able to bypass it. If that is unacceptable, cover the camera with a shutter.</p></div>
+      <div class="row"><h3>Risky devices</h3><p>Locks, alarms and Tuya cameras are always forbidden. Heaters, kettles, gates and everything unfamiliar are off until you list them, and then each command needs you to say <span lang="ru">«подтверждаю»</span> (“I confirm”). A heater plugged into a smart socket looks like a socket, so this does not protect it.</p></div>
+      <div class="row"><h3>The agent</h3><p>It runs commands as your user, without sudo. Commands that Hermes considers dangerous are rejected, but this is a filter, not a sandbox. Do not keep anything valuable on the board, and set a spending limit in your account.</p></div>
+    </div>
+  </section>
+
+  <section id="en-docs" class="wrap">
+    <h2>Documentation</h2>
+    <ul class="docs">
+      <li><a href="https://github.com/devapro/pi-box/blob/main/README.en.md"><b>README</b><span>Assembly, daily use, all commands and troubleshooting</span></a></li>
+      <li><a href="https://github.com/devapro/pi-box/blob/main/docs/wiring.en.md"><b>Wiring</b><span>All used pins, LEDs and the second microphone</span></a></li>
+      <li><a href="https://github.com/devapro/pi-box/blob/main/docs/wake-word.en.md"><b>Wake word</b><span>Sensitivity, a Russian word and training your own model</span></a></li>
+      <li><a href="https://github.com/devapro/pi-box/blob/main/docs/SPEC.en.md"><b>Specification</b><span>Architecture, decisions, security and verification</span></a></li>
+    </ul>
+  </section>
+</main>
+
+<!-- ===================== Русский ===================== -->
+<main data-l="ru" lang="ru">
+  <div class="status"><p class="wrap"><strong>Состояние проекта:</strong> программная часть проверена на ПК с поддельными сервисами и в контейнере Debian. На настоящей Raspberry Pi и с настоящими ключами ещё не проверялась. Что осталось проверить, написано в <a href="https://github.com/devapro/pi-box/blob/main/docs/SPEC.md#10-проверка">спецификации</a>.</p></div>
+
+  <section id="ru-talk" class="wrap">
+    <h2>Как проходит разговор</h2>
+    <p class="intro">Чья сейчас очередь, подсказывают два светодиода и короткие сигналы.</p>
+    <ul class="legend">
+      <li style="--c:var(--led-on)">Светодиод «слушает»</li>
+      <li style="--c:var(--led-think)">Светодиод «готовит ответ»</li>
+      <li style="--c:var(--speak)">Динамик</li>
+    </ul>
+    <ol class="timing">
+      <li><div class="lanes" aria-hidden="true"><i></i><i></i><i></i></div><div class="say"><h3>Позовите</h3><p>Скажите «Hey Jarvis» или нажмите кнопку. Слово активации определяется на самой плате.</p></div></li>
+      <li><div class="lanes" aria-hidden="true"><i class="l"></i><i></i><i class="tone"></i></div><div class="say"><h3>Спросите</h3><p>Прозвучат две восходящие ноты, загорится первый светодиод. Конец вопроса определяется по паузе.</p></div></li>
+      <li><div class="lanes" aria-hidden="true"><i></i><i class="t"></i><i class="beep"></i></div><div class="say"><h3>Подождите</h3><p>После короткого сигнала загорится второй светодиод. Двойной тихий сигнал раз в несколько секунд значит «ещё думаю».</p></div></li>
+      <li><div class="lanes" aria-hidden="true"><i></i><i></i><i class="s"></i></div><div class="say"><h3>Слушайте</h3><p>Помощник отвечает вслух. В это время он вас не слышит, остановить его можно кнопкой.</p></div></li>
+      <li><div class="lanes" aria-hidden="true"><i class="l"></i><i></i><i class="tone"></i></div><div class="say"><h3>Продолжайте</h3><p>Снова прозвучат две ноты: 6 секунд можно говорить без слова активации.</p></div></li>
+    </ol>
+    <p class="after">Думает <a href="https://github.com/NousResearch/hermes-agent">Hermes Agent</a> с облачной моделью. Он помнит разговор 15 минут, а важное записывает в долгую память. «Hey Jarvis» нужно произносить по-английски. Можно <a href="https://github.com/devapro/pi-box/blob/main/docs/wake-word.md">настроить своё слово</a>, например русское «Джарвис».</p>
+  </section>
+
+  <section id="ru-ask" class="wrap">
+    <h2>Что можно попросить</h2>
+    <p class="intro">Просите обычными словами, например так.</p>
+    <div class="rows">
+      <div class="row"><h3>Музыка и радио</h3><div>
+        <ul class="phrases">
+          <li><q>Включи радио Маяк</q></li><li><q>Сохрани эту станцию в избранное</q></li><li><q>Найди ноктюрны Шопена и включи</q></li><li><q>Включи мою музыку вперемешку</q></li>
+        </ul>
+        <p class="small">Станции берутся из каталога Radio Browser, записи – с archive.org, ваши файлы – из папки на плате. YouTube, Spotify и другие сервисы с подпиской не поддерживаются.</p></div></div>
+      <div class="row"><h3>Умный дом</h3><div>
+        <ul class="phrases">
+          <li><q>Выключи свет на кухне</q></li><li><q>Поставь кондиционер на двадцать два</q></li><li><q>Сделай люстру поярче</q></li><li><q>Какая температура в спальне?</q></li>
+        </ul>
+        <p class="small">Управляет устройствами из приложений Smart Life и Tuya Smart через облако Tuya. Цвет ламп и сцены пока не поддерживаются.</p></div></div>
+      <div class="row"><h3>Камера</h3><div>
+        <ul class="phrases">
+          <li><q>Посмотри, что у меня в руке</q></li><li><q>Прочитай, что написано на коробке</q></li>
+        </ul>
+        <p class="small">Помощник сделает снимок и ответит по нему. Камера подключается по желанию, а выбранная модель должна понимать картинки.</p></div></div>
+      <div class="row"><h3>Bluetooth-колонка</h3><div>
+        <ul class="phrases">
+          <li><q>Найди Bluetooth-устройства</q></li><li><q>Подключись к номеру два</q></li>
+        </ul>
+        <p class="small">Голос и музыка пойдут на колонку или наушники. Если они выключатся или уйдут из зоны связи, звук вернётся на усилитель.</p></div></div>
+      <div class="row"><h3>Громкость</h3><div>
+        <ul class="phrases">
+          <li><q>Поставь громкость сорок</q></li><li><q>Сделай музыку тише</q></li>
+        </ul></div></div>
+      <div class="row"><h3>Всё остальное</h3><p>Агент ищет в интернете, открывает страницы, помнит важное и умеет работать с файлами.</p></div>
+    </div>
+  </section>
+
+  <section id="ru-hardware" class="wrap">
+    <h2>Что понадобится</h2>
+    <div class="parts">
+      <div><h3>Обязательно</h3><ul>
+        <li>Raspberry Pi 4 (проект рассчитан на 2 ГБ), карта от 16 ГБ, питание 5 В 3 А, интернет</li>
+        <li>Raspberry Pi OS Lite (64-bit) на Debian 13 trixie</li>
+        <li>Микрофон INMP441</li><li>Усилитель MAX98357A и динамик 4–8 Ом</li><li>Кнопка без фиксации</li>
+        <li>Ключ OpenAI или OpenRouter с положительным балансом. Поставьте в кабинете лимит расходов.</li></ul></div>
+      <div><h3>По желанию</h3><ul>
+        <li>Два светодиода и к каждому резистор 220–470 Ом</li><li>Камера Raspberry Pi: Camera Module 1, 2, 3 или HQ</li><li>Bluetooth-колонка или наушники</li><li>Второй микрофон INMP441</li><li>Устройства Tuya или Smart Life</li></ul></div>
+    </div>
+    <p class="warn"><strong>INMP441 питается только от 3,3 В.</strong> От 5 В он сгорит. Перед сборкой выключите Raspberry Pi и отсоедините питание.</p>
+    <figure>
+      <a href="assets/wiring.ru.png"><img src="assets/wiring.ru.png" width="2130" height="1860" loading="lazy" alt="Схема подключения: микрофон INMP441, усилитель MAX98357A с динамиком, кнопка и два светодиода соединены с разъёмом Raspberry Pi 4"></a>
+      <figcaption>Нажмите на схему, чтобы открыть её целиком. Все занятые пины перечислены в <a href="https://github.com/devapro/pi-box/blob/main/docs/wiring.md">описании подключения</a>, пошаговая сборка – в <a href="https://github.com/devapro/pi-box/blob/main/README.md#подключение">README</a>.</figcaption>
+    </figure>
+  </section>
+
+  <section id="ru-install" class="wrap">
+    <h2>Установка</h2>
+    <p class="intro">Подключитесь к Raspberry Pi по SSH. Установка – три шага, четвёртый – проверка.</p>
+    <ol class="steps">
+      <li><div><h3>Скачайте код</h3></div><div class="cmd"><pre tabindex="0"><code>sudo apt-get update &amp;&amp; sudo apt-get install -y git
+git clone https://github.com/devapro/pi-box.git &amp;&amp; cd pi-box</code></pre></div></li>
+      <li><div><h3>Впишите ключ</h3><p>Заполните <code>OPENAI_API_KEY</code> или настройте OpenRouter. У остальных настроек есть рабочие значения.</p></div><div class="cmd"><pre tabindex="0"><code>cp .env.example .env &amp;&amp; nano .env</code></pre></div></li>
+      <li><div><h3>Запустите установщик</h3><p>Он всё скачает, включит звук I2S, перезагрузит плату и запустит помощника. Если SSH оборвался, запустите ещё раз: установка продолжится с того же места.</p></div><div class="cmd"><pre tabindex="0"><code>./install.sh</code></pre></div></li>
+      <li><div><h3>Проверьте после перезагрузки</h3><p><code>doctor</code> проверит, всё ли работает. <code>test-audio</code> сыграет три ноты, запишет ваш голос и воспроизведёт его.</p></div><div class="cmd"><pre tabindex="0"><code>cd pi-box
+./pibox doctor
+./pibox test-audio</code></pre></div></li>
+    </ol>
+  </section>
+
+  <section id="ru-providers" class="wrap">
+    <h2>Выберите, кто думает, слышит и говорит</h2>
+    <p class="intro">Для каждой задачи в <code>.env</code> своя настройка, сервисы можно сочетать. Каждому облаку, которое вы используете, нужен свой ключ.</p>
+    <div class="rows">
+      <div class="row"><div><h3>Думает</h3><code>LLM_PROVIDER</code></div><ul class="opts">
+        <li class="def"><code>openai</code>По умолчанию, модель <code>gpt-6-luna</code></li>
+        <li><code>openrouter</code>Любая модель оттуда с поддержкой инструментов (tools)</li></ul></div>
+      <div class="row"><div><h3>Слышит</h3><code>STT_PROVIDER</code></div><ul class="opts">
+        <li class="def"><code>openai</code>По умолчанию</li><li><code>openrouter</code>Тот же ключ OpenRouter</li></ul></div>
+      <div class="row"><div><h3>Говорит</h3><code>TTS_ENGINE</code></div><ul class="opts">
+        <li class="def"><code>openai</code>По умолчанию</li><li><code>openrouter</code>Речевые модели, которые отдают PCM</li><li><code>yandex</code>Yandex SpeechKit: можно выбрать голос, интонацию и скорость</li><li><code>piper</code>Работает на самой плате, без сети и бесплатно. Он же заменяет облачный голос при сбое.</li></ul></div>
+    </div>
+    <p class="after">Изменения применяет <code>./pibox restart</code>. После смены <code>TTS_ENGINE</code> запустите <code>./install.sh</code>, он докачает нужное.</p>
+  </section>
+
+  <section id="ru-privacy" class="wrap">
+    <h2>Приватность и безопасность</h2>
+    <div class="rows">
+      <div class="row"><h3>Ваш голос</h3><p>До активации звук не покидает плату и не сохраняется. После активации запись вопроса уходит в OpenAI или OpenRouter. На диск голос не пишется, но Hermes хранит на плате текст разговоров.</p></div>
+      <div class="row"><h3>Другие сервисы</h3><p>Поисковые запросы уходят в поисковые сервисы, запросы на поиск станций и записей – в Radio Browser и archive.org. С голосом Яндекса текст ответов уходит в Yandex Cloud. Команды умному дому проходят через облако Tuya.</p></div>
+      <div class="row"><h3>Камера</h3><p>Снимок уходит в OpenAI или OpenRouter вместе с вопросом, а копия хранится на плате до 24 часов. При каждой съёмке инструментом камеры горят оба светодиода. Агент умеет выполнять команды и технически может это обойти. Если это недопустимо, закрывайте камеру шторкой.</p></div>
+      <div class="row"><h3>Рискованные устройства</h3><p>Замки, сигнализация и камеры Tuya запрещены всегда. Обогреватели, чайники, ворота и всё незнакомое выключены, пока вы сами их не перечислите, и тогда каждую команду нужно подтвердить словом «подтверждаю». Обогреватель в умной розетке выглядит как розетка, его это не защищает.</p></div>
+      <div class="row"><h3>Агент</h3><p>Он выполняет команды от имени вашего пользователя, без sudo. Команды, которые Hermes считает опасными, отклоняются, но это фильтр, а не песочница. Не храните на плате ничего ценного и поставьте в кабинете лимит расходов.</p></div>
+    </div>
+  </section>
+
+  <section id="ru-docs" class="wrap">
+    <h2>Документация</h2>
+    <ul class="docs">
+      <li><a href="https://github.com/devapro/pi-box/blob/main/README.md"><b>README</b><span>Сборка, использование, все команды и решение проблем</span></a></li>
+      <li><a href="https://github.com/devapro/pi-box/blob/main/docs/wiring.md"><b>Подключение</b><span>Все занятые пины, светодиоды и второй микрофон</span></a></li>
+      <li><a href="https://github.com/devapro/pi-box/blob/main/docs/wake-word.md"><b>Слово активации</b><span>Чувствительность, русское слово и обучение своей модели</span></a></li>
+      <li><a href="https://github.com/devapro/pi-box/blob/main/docs/SPEC.md"><b>Спецификация</b><span>Архитектура, решения, безопасность и проверка</span></a></li>
+    </ul>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <p data-l="en"><a href="https://github.com/devapro/pi-box">pi-box on GitHub</a>. This page uses no trackers and loads nothing from other sites.</p>
+    <p data-l="ru" lang="ru"><a href="https://github.com/devapro/pi-box">pi-box на GitHub</a>. На этой странице нет трекеров, с других сайтов она ничего не загружает.</p>
+  </div>
+</footer>
+
+<script src="assets/page.js"></script>
+</body>
+</html>
