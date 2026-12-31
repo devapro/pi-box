@@ -14,9 +14,9 @@ from typing import Protocol
 
 import aiohttp
 
-from .config import Config
-from .errors import CONNECTION_ERRORS, NetworkError, VoiceError, openai_error, yandex_error
-from .pcm import SPEECH_RATE, halve, resample
+from ..config import Config
+from ..errors import CONNECTION_ERRORS, NetworkError, VoiceError, openai_error, yandex_error
+from ..pcm import SPEECH_RATE, halve, resample
 
 log = logging.getLogger(__name__)
 

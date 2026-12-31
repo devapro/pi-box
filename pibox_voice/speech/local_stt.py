@@ -1,6 +1,6 @@
 """Local speech recognition: the child process that holds the model. It is started by stt.LocalTranscriber.
 
-python -m pibox_voice.local_stt ENGINE MODEL_FOLDER LANGUAGES
+python -m pibox_voice.speech.local_stt ENGINE MODEL_FOLDER LANGUAGES
 stdin: phrases, each is 4 bytes of length (little-endian) and MIC_RATE Hz mono s16 PCM.
 stdout: a JSON line per phrase, {"text": ...} or {"error": ...}. Ends together with stdin.
 
@@ -19,8 +19,8 @@ from pathlib import Path
 
 import numpy as np
 
-from .config import ROOT
-from .pcm import MIC_RATE
+from ..config import ROOT
+from ..pcm import MIC_RATE
 
 THREADS = min(4, os.cpu_count() or 1)
 TINYASR_LIBRARY = ROOT / "deploy" / "tinyasr" / f"libtinyasr-{platform.machine()}.so"

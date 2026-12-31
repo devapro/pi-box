@@ -7,7 +7,7 @@ import wave
 
 import aiohttp
 
-from . import hermes, stt, tts, wake
+from . import hermes, wake
 from .assistant import ASSETS
 from .cli import record
 from .config import Config, ConfigError
@@ -18,6 +18,7 @@ from .errors import CONNECTION_ERRORS, KeyRejected, NetworkError, ToolError, Voi
 from .home import Home
 from .memory import Memory
 from .pcm import MIC_RATE, decibels, resample
+from .speech import stt, tts
 
 
 async def check_cloud(config: Config, http: aiohttp.ClientSession, report) -> None:

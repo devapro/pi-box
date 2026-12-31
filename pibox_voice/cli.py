@@ -9,7 +9,6 @@ import uuid
 import aiohttp
 import numpy as np
 
-from . import tts
 from .assistant import prefetch
 from .config import Config
 from .device import leds
@@ -18,6 +17,7 @@ from .hermes import HermesClient
 from .memory import Memory
 from .music.volume import Volume
 from .pcm import MIC_RATE, SPEECH_RATE, decibels, tone
+from .speech import tts
 from .text import SentenceSplitter
 
 

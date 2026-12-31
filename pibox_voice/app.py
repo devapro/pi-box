@@ -9,7 +9,7 @@ from dataclasses import dataclass
 
 import aiohttp
 
-from . import stt, tts, wake
+from . import wake
 from .assistant import Assistant
 from .config import Config
 from .device import button, camera, leds
@@ -22,6 +22,7 @@ from .music.media import Library
 from .music.player import Player
 from .music.stations import Blacklist, Favorites
 from .music.volume import Volume
+from .speech import stt, tts
 from .tools import ToolServer
 
 log = logging.getLogger("pibox")

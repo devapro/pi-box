@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from pibox_voice import local_stt, stt
+from pibox_voice.speech import local_stt, stt
 from pibox_voice.config import Config
 from pibox_voice.errors import QuotaExceeded, VoiceError
 

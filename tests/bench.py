@@ -11,7 +11,8 @@ from aiohttp import web
 
 import fake_hermes
 import fake_openai
-from pibox_voice import stt, tts, wake
+from pibox_voice import wake
+from pibox_voice.speech import stt, tts
 from pibox_voice.assistant import Assistant, State
 from pibox_voice.device.audio import Microphone, Speaker
 from pibox_voice.config import Config

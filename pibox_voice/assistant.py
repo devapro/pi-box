@@ -16,9 +16,9 @@ from .errors import VoiceError
 from .music.player import Player
 from .pcm import SPEECH_RATE, tone
 from .recorder import Recorder
-from .stt import Transcriber
+from .speech.stt import Transcriber
+from .speech.tts import Synthesizer
 from .text import SentenceSplitter, cut_notice
-from .tts import Synthesizer
 from .wake import WakeWord
 
 log = logging.getLogger(__name__)

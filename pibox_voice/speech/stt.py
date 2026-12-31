@@ -11,10 +11,10 @@ from typing import Protocol
 
 import aiohttp
 
+from ..config import LOCAL_STT, ROOT, Config
+from ..errors import CONNECTION_ERRORS, NetworkError, VoiceError, openai_error
+from ..pcm import MIC_RATE
 from . import local_stt
-from .config import LOCAL_STT, ROOT, Config
-from .errors import CONNECTION_ERRORS, NetworkError, VoiceError, openai_error
-from .pcm import MIC_RATE
 
 log = logging.getLogger(__name__)
 
