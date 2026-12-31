@@ -15,6 +15,11 @@ def plain(text: str) -> str:
     return f" {' '.join(re.findall(r'\w+', text.casefold()))} "
 
 
+class Blacklisted(ToolError):
+    def __init__(self, name: str) -> None:
+        super().__init__(f"{name}: станция в чёрном списке пользователя")
+
+
 class Stations:
     key = title = ""
 
