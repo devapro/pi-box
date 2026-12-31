@@ -1,11 +1,16 @@
 import asyncio
+import logging
 import os
+import sys
 import time
 from pathlib import Path
+from types import ModuleType, SimpleNamespace
+from unittest.mock import MagicMock
 
 import numpy as np
 import pytest
 
+from pibox_voice import button
 from pibox_voice.audio import HW_FRAME_BYTES, Microphone, MicConverter, Speaker, SpeakerConverter, find_device
 from pibox_voice.errors import SpeakerError
 
@@ -144,3 +149,19 @@ def test_speaker_failure_is_reported_but_stop_is_not_one(folder, monkeypatch):
             await speaker.play(bytes(48000))
         assert not speaker.busy
     asyncio.run(asyncio.wait_for(run(), 20))
+
+
+def test_button_failure_is_logged(monkeypatch, caplog):
+    def read_edge_events():
+        raise OSError("the chip is gone")
+    gpiod, line = ModuleType("gpiod"), MagicMock()
+    gpiod.LineSettings = MagicMock()
+    gpiod.request_lines = lambda *args, **options: SimpleNamespace(read_edge_events=read_edge_events)
+    monkeypatch.setitem(sys.modules, "gpiod", gpiod)
+    monkeypatch.setitem(sys.modules, "gpiod.line", line)
+
+    async def run():
+        button.watch(17, lambda: None)
+        await until(lambda: "the chip is gone" in caplog.text, 5)
+    with caplog.at_level(logging.INFO):
+        asyncio.run(run())

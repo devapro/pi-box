@@ -28,9 +28,12 @@ def watch(gpio: int, on_press: Callable[[], None]) -> None:
         return
 
     def wait() -> None:
-        while True:
-            for _ in request.read_edge_events():
-                loop.call_soon_threadsafe(on_press)
+        try:
+            while True:
+                for _ in request.read_edge_events():
+                    loop.call_soon_threadsafe(on_press)
+        except OSError as exc:
+            log.error("button on GPIO%d has stopped working: %s", gpio, exc)
 
     threading.Thread(target=wait, name="button", daemon=True).start()
     log.info("button on GPIO%d is ready", gpio)
