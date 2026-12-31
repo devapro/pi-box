@@ -1,11 +1,12 @@
 """Leds against a stand-in for the gpiod module."""
+import asyncio
 import enum
 import sys
 import types
 
 import pytest
 
-from pibox_voice.leds import LISTEN, THINK, Leds
+from pibox_voice.leds import ERROR, LISTEN, THINK, Leds, blink
 
 
 class Value(enum.Enum):
@@ -63,3 +64,19 @@ def test_missing_gpio_is_not_fatal(lines, monkeypatch):
     leds.show(LISTEN)
     leds.close()
     assert not leds.ready
+
+
+def test_error_pattern_lights_them_in_turn(lines, monkeypatch):
+    monkeypatch.setattr("pibox_voice.leds.STEP_SECONDS", 0)
+    leds, seen = Leds(23, 24), []
+    show = leds.show
+
+    def record(*active):
+        show(*active)
+        seen.append((lines[23], lines[24]))
+        if len(seen) == 4:
+            asyncio.current_task().cancel()
+    leds.show = record
+    with pytest.raises(asyncio.CancelledError):
+        asyncio.run(blink(leds, ERROR))
+    assert seen == [(1, 0), (0, 1), (1, 0), (0, 1)]

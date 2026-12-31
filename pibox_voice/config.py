@@ -135,6 +135,8 @@ class Config:
     no_speech_seconds: float = 6.0
     end_silence_seconds: float = 0.8
     max_record_seconds: float = 30.0
+    listen_margin_seconds: float = 5.0  # on top of the two limits above, when the microphone gives no sound at all
+    error_light_seconds: float = 5.0  # the LEDs show an error this long after its phrase
     waiting_tone_seconds: float = 4.0
     tail_seconds: float = 0.15
     # Also written in deploy/: configure-hermes.sh, pibox.service and install.sh.

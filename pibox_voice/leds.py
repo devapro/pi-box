@@ -1,6 +1,8 @@
-"""Two optional LEDs: "listening" and "preparing an answer"; both blink while Hermes is not ready. Each sits between a GPIO, a resistor and ground."""
+"""Two optional LEDs: "listening" and "preparing an answer". Each sits between a GPIO, a resistor and ground."""
 from __future__ import annotations
 
+import asyncio
+import itertools
 import logging
 
 from .button import CHIP
@@ -8,6 +10,13 @@ from .button import CHIP
 log = logging.getLogger(__name__)
 
 LISTEN, THINK = "listen", "think"
+
+# A pattern is a sequence of steps, a step is the LEDs lit together. One step is steady light, several are blinking.
+Pattern = tuple[tuple[str, ...], ...]
+OFF: Pattern = ((),)
+NOT_READY: Pattern = ((LISTEN, THINK), ())
+ERROR: Pattern = ((LISTEN,), (THINK,))
+STEP_SECONDS = 0.25  # two blinks a second
 
 
 class Leds:
@@ -44,3 +53,10 @@ class Leds:
         if self._request is not None:
             self._request.release()
             self._request = None
+
+
+async def blink(leds: Leds, pattern: Pattern) -> None:
+    """Runs until cancelled and leaves the LEDs as they are."""
+    for step in itertools.cycle(pattern):
+        leds.show(*step)
+        await asyncio.sleep(STEP_SECONDS)

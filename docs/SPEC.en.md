@@ -77,7 +77,20 @@ Two systemd services: `pibox-hermes` (the gateway with the API server) and `pibo
 Music plays only in IDLE. Leaving it for any reason stops the music and releases the sound card; returning resumes it: a file from the same place, a live stream anew. The button during a conversation turns off the music too. If music is on, IDLE comes right after the answer, without waiting for a follow-up.
 
 - In THINKING and SPEAKING the microphone sound is read and discarded. The buffer is cleared before LISTENING so that the assistant does not hear its own tail.
-- LEDs: "listening" is on while recording; "preparing the answer" is on in THINKING; while Hermes is not responding (starting, restarting, failed), both blink twice a second in IDLE; in other states both are off.
+- The LEDs show the most important thing that is happening, from top to bottom:
+
+  | What is happening | LEDs |
+  |---|---|
+  | the camera takes a picture | both are on |
+  | recording | "listening" is on |
+  | THINKING | "preparing the answer" is on |
+  | a lasting fault; the error phrase and 5 s after it | blink in turn, swapping every 0.25 s |
+  | IDLE, Hermes is not responding (starting, restarting, failed) | blink together twice a second |
+  | anything else | off |
+
+  A new conversation or the button ends the error indication at once, but not that of a lasting fault.
+- If the microphone gives no sound, LISTENING ends with an error after 41 s (6 s of waiting for speech, 30 s of recording and a 5 s margin), or at once if the fault is known.
+- If Hermes sends no events for `AGENT_SILENCE_SECONDS` (keepalives do not count), the run is stopped and an error is spoken. The total time of an answer is not limited.
 - The button stops the sound within 200 ms and stops the run in Hermes rather than just dropping the connection.
 - If there is no answer for more than ~4 s, a short waiting signal sounds.
 - Error phrases (no network, wrong key) must sound without a network too: pre-recorded files or signals.
@@ -148,7 +161,7 @@ Everything except the OS was measured on x86_64 in a container; on the Pi **[ver
 
 ## 7. Settings (`.env`)
 
-A key is required for every cloud in use: `OPENAI_API_KEY`, `OPENROUTER_API_KEY`, `YANDEX_API_KEY` (voice only). The cloud is chosen separately for the model, recognition and voice: `LLM_PROVIDER`, `STT_PROVIDER`, `TTS_ENGINE`. Everything else has working defaults and a comment in Russian: `AGENT_LANGUAGE`, `STT_LANGUAGES`, `STT_FALLBACK`, the LLM, STT and TTS models and the voice, the wake word engine and sensitivity, `FOLLOWUP_SECONDS`, `SESSION_IDLE_MINUTES`, `MIC_CHANNEL`, microphone gain, volume, `MUSIC_VOLUME`, `CAMERA_ROTATION`, `BUTTON_GPIO`, `LED_LISTEN_GPIO`, `LED_THINK_GPIO`, `TUYA_API_KEY`, `TUYA_BASE_URL`, `TUYA_ALLOW_RISKY`, `DASHBOARD_ACCESS` and `DASHBOARD_PASSWORD`, `BROWSER_ENGINE`, an optional search key, the answer size limit.
+A key is required for every cloud in use: `OPENAI_API_KEY`, `OPENROUTER_API_KEY`, `YANDEX_API_KEY` (voice only). The cloud is chosen separately for the model, recognition and voice: `LLM_PROVIDER`, `STT_PROVIDER`, `TTS_ENGINE`. Everything else has working defaults and a comment in Russian: `AGENT_LANGUAGE`, `STT_LANGUAGES`, `STT_FALLBACK`, the LLM, STT and TTS models and the voice, the wake word engine and sensitivity, `FOLLOWUP_SECONDS`, `SESSION_IDLE_MINUTES`, `AGENT_SILENCE_SECONDS`, `MIC_CHANNEL`, microphone gain, volume, `MUSIC_VOLUME`, `CAMERA_ROTATION`, `BUTTON_GPIO`, `LED_LISTEN_GPIO`, `LED_THINK_GPIO`, `TUYA_API_KEY`, `TUYA_BASE_URL`, `TUYA_ALLOW_RISKY`, `DASHBOARD_ACCESS` and `DASHBOARD_PASSWORD`, `BROWSER_ENGINE`, an optional search key, the answer size limit.
 
 The default LLM is `gpt-6-luna` ($0.10 / $0.50 per 1M tokens): inexpensive and present in the Hermes model list for an OpenAI key. Quality of tool calls **[verify]**.
 

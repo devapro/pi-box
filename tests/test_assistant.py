@@ -1,7 +1,8 @@
 """The state machine with in-memory fakes: every state, every way out of it."""
 import asyncio
+import contextlib
 
-from pibox_voice.assistant import TONE_NOTHING, Assistant, State
+from pibox_voice.assistant import TONE_NOTHING, Assistant, State, prefetch
 from pibox_voice.config import Config
 from pibox_voice.errors import AgentUnavailable, KeyRejected, NetworkError
 from pibox_voice.player import Player, Track
@@ -71,9 +72,12 @@ class Tts:
 
 class Speaker:
     def __init__(self):
-        self.played, self.stops, self.seconds = [], 0, 0.0
+        self.played, self.stops, self.seconds, self.error = [], 0, 0.0, None
+        self.busy = False
 
     async def play(self, pcm, rate=24000):
+        if self.error:
+            raise self.error
         self.played.append(pcm)
 
     async def play_stream(self, chunks, rate, on_start=None):
@@ -383,4 +387,202 @@ async def test_every_phrase_is_counted_for_confirmations():
     await world.say(2)
     await world.listening(3)
     assert world.box.heard == (2, "Подтверждаю")
+    await world.box.close()
+
+
+def spoke_an_error(world):
+    return len(world.speaker.played[-1]) > 20000  # a recorded phrase, not a beep
+
+
+def alternates(world):
+    return world.leds.shown[-3:] in (["listen", "think", "listen"], ["think", "listen", "think"])
+
+
+@scenario
+async def test_dead_microphone_ends_the_listening():
+    world = World(no_speech_seconds=0.02, max_record_seconds=0.02, listen_margin_seconds=0.02)
+    world.box.on_button()
+    await world.listening()  # and not a single frame comes
+    await world.state(State.IDLE)
+    assert spoke_an_error(world) and world.player._held is False
+
+
+@scenario
+async def test_unforeseen_exception_is_spoken_and_stops_the_agent():
+    for target in ("stt", "agent", "tts"):
+        world = World()
+        getattr(world, target).error = RuntimeError("a bug")
+        world.box.on_button()
+        await world.say()
+        await world.until(lambda: spoke_an_error(world))
+        await world.state(State.IDLE)
+        await world.until(lambda: world.agent.stops == 1)
+
+
+@scenario
+async def test_prefetch_does_not_swallow_a_cancellation():
+    closing, closed = asyncio.Event(), asyncio.Event()
+
+    async def source():
+        try:
+            yield 1
+            await asyncio.Event().wait()
+        finally:
+            closing.set()
+            await closed.wait()
+
+    async def consumer():
+        async with contextlib.aclosing(prefetch(source(), 5)) as items:
+            async for _ in items:
+                break
+        await asyncio.Event().wait()  # a cancelled caller must not get here
+
+    task = asyncio.create_task(consumer())
+    await closing.wait()
+    task.cancel()
+    await asyncio.sleep(0)
+    closed.set()
+    done, _ = await asyncio.wait([task], timeout=1)
+    task.cancel()
+    assert done and task.cancelled()
+
+
+@scenario
+async def test_prefetch_passes_the_error_of_the_source():
+    async def source():
+        yield 1
+        raise NetworkError("x")
+    got = []
+    with contextlib.suppress(NetworkError):
+        async for item in prefetch(source(), 5):
+            got.append(item)
+        got.append("no error")
+    assert got == [1]
+
+
+def test_failed_background_task_is_logged(caplog):
+    @scenario
+    async def run():
+        world = World()
+
+        async def stop():
+            raise RuntimeError("lost before")
+        world.agent.stop = stop
+        world.box.on_button()
+        world.box.on_button()
+        await world.until(lambda: not world.box._background)
+    run()
+    # Without our own handler asyncio reports it too, but only when the garbage collector finds the task.
+    assert "lost before" in caplog.text and "pibox_voice.assistant" in {record.name for record in caplog.records}
+
+
+@scenario
+async def test_broken_speaker_is_shown_by_the_leds():
+    world = World()
+    world.speaker.error = RuntimeError("no sound card")
+    world.box.on_button()
+    task = world.box._task
+    await world.state(State.IDLE)
+    assert task.exception() is None
+    await world.until(lambda: alternates(world))
+    await world.box.close()
+
+
+@scenario
+async def test_error_blinks_during_the_phrase_and_a_while_after():
+    world = World(error_light_seconds=0.6)
+    world.stt.error = NetworkError("x")
+    saying, said = asyncio.Event(), asyncio.Event()
+    play = world.speaker.play
+
+    async def slow(pcm, rate=24000):
+        await play(pcm, rate)
+        if spoke_an_error(world):
+            saying.set()
+            await said.wait()
+    world.speaker.play = slow
+    world.box.on_button()
+    await world.say()
+    await saying.wait()
+    await world.until(lambda: alternates(world))
+    assert world.box.state is State.SPEAKING
+    said.set()
+    await world.state(State.IDLE)
+    count = len(world.leds.shown)
+    await world.until(lambda: len(world.leds.shown) > count and alternates(world))
+    await world.until(lambda: world.leds.shown[-1] is None)
+    count = len(world.leds.shown)
+    await asyncio.sleep(0.3)
+    assert len(world.leds.shown) == count
+
+
+@scenario
+async def test_button_and_a_new_conversation_end_the_error_at_once():
+    world = World()
+    world.stt.error = NetworkError("x")
+    world.box.on_button()
+    await world.say()
+    await world.until(lambda: spoke_an_error(world))
+    await world.state(State.IDLE)
+    await world.until(lambda: alternates(world))
+    world.box.on_button()  # a new conversation
+    assert world.leds.shown[-1] is None
+    await world.listening(2)
+    assert world.leds.shown[-1] == "listen"
+    await asyncio.sleep(0.3)
+    assert world.leds.shown[-1] == "listen"
+    world.box.on_button()  # and it does not come back
+    await asyncio.sleep(0.3)
+    assert world.leds.shown[-1] is None
+
+
+@scenario
+async def test_lasting_fault_blinks_until_it_is_over():
+    world = World(error_light_seconds=0.01)
+    world.agent.down = True
+    watching = asyncio.create_task(world.box.watch_agent(0.01, 0.01))
+    await world.until(lambda: world.leds.shown[-1] == "listen+think")
+    world.box.on_fault(True)  # more important than "not ready"
+    await world.until(lambda: alternates(world))
+    world.box.on_camera(True)
+    assert world.leds.shown[-1] == "listen+think"
+    world.box.on_camera(False)
+    world.box.on_button()  # listening is impossible: the user hears it at once
+    await world.until(lambda: world.speaker.played and spoke_an_error(world))
+    await world.state(State.IDLE)
+    assert not World.recorders
+    await asyncio.sleep(0.05)
+    await world.until(lambda: alternates(world))
+    world.box.on_fault(False)
+    await world.until(lambda: world.leds.shown[-1] == "listen+think")
+    watching.cancel()
+    await world.until(lambda: world.leds.shown[-1] is None)
+
+
+@scenario
+async def test_fault_ends_the_listening_with_an_error():
+    world = World()
+    world.box.on_button()
+    await world.listening()
+    world.box.on_fault(True)
+    await world.until(lambda: spoke_an_error(world))
+    await world.state(State.IDLE)
+    assert not world.agent.asked
+    world.box.on_fault(False)
+    world.box.on_button()
+    await world.say(2)  # works again
+    await world.until(lambda: world.agent.asked)
+    await world.box.close()
+
+
+@scenario
+async def test_thinking_is_shown_despite_a_fault():
+    world = World()
+    world.agent.delay = 5
+    world.box.on_button()
+    await world.say()
+    await world.until(lambda: world.agent.asked)
+    world.box.on_fault(True)
+    await asyncio.sleep(0.3)
+    assert world.leds.shown[-1] == "think"
     await world.box.close()

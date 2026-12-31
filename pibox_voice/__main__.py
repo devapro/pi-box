@@ -187,6 +187,10 @@ async def test_leds(config: Config) -> int:
 
 async def check_cloud(config: Config, http: aiohttp.ClientSession, report) -> None:
     """Keys and models of every provider in use. Free, except for one word spoken by Yandex."""
+    for title, pattern in (("Hermes ещё не готов", leds.NOT_READY), ("ошибка", leds.ERROR)):
+        print(f"Мигание «{title}»")
+        with contextlib.suppress(TimeoutError):
+            await asyncio.wait_for(leds.blink(lamps, pattern), 3)
     openai, openrouter = [], []
     if config.stt_provider not in LOCAL_STT:
         (openrouter if config.stt_provider == "openrouter" else openai).append(config.speech_to_text()[2])

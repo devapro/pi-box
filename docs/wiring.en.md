@@ -64,7 +64,7 @@ Pin 1 goes to the microphone's VDD.
 
 - The long leg (anode) goes to the GPIO through a 220–470 Ohm resistor, the short one (cathode) goes to ground. An LED connected backwards simply does not light up.
 - Never connect one without a resistor: you can damage both the LED and the board's pin. The pin is rated for 3.3 V and a few milliamps, so do not connect an LED strip or a power LED directly.
-- "Listening" turns on when recording is already running, that is, right after the signal. "Preparing the answer" is on from the end of the question to the first sound of the answer. While the assistant is speaking or waiting for the wake word, both are off. If Hermes is still starting, restarting or not responding, both blink twice a second.
+- "Listening" turns on when recording is already running, that is, right after the signal. "Preparing the answer" is on from the end of the question to the first sound of the answer. While the assistant is speaking or waiting for the wake word, both are off. If Hermes is still starting, restarting or not responding, both blink twice a second. On an error they blink in turn.
 - Check: `./pibox test-leds`.
 - Everything works without LEDs too. To free the GPIOs, set `-1`.
 
