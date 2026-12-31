@@ -194,6 +194,7 @@ All settings are in `.env`, each with an explanation (in Russian). Only the key 
 | `FOLLOWUP_SECONDS` | `6` | how long to wait for a follow-up after the answer |
 | `MIC_CHANNEL`, `MIC_GAIN_DB` | `left`, `18` | which microphone to listen to, and the gain |
 | `VOLUME` | `70` | volume 0–100 |
+| `AGENT_SILENCE_SECONDS` | `240` | after how many seconds without signs of work a hung request to the agent is cancelled |
 | `MUSIC_VOLUME` | `60` | music volume relative to `VOLUME`, 100 is the same as the voice |
 | `CAMERA_ROTATION` | `0` | `180` if the camera is mounted upside down |
 | `BUTTON_GPIO` | `17` | GPIO number of the button, `-1` for no button |

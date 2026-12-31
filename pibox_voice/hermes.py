@@ -45,7 +45,8 @@ class HermesClient:
             HOME_INSTRUCTIONS if config.tuya_api_key else "")
         self._http = http
         self._run_id: str | None = None
-        self._starting: asyncio.Future[dict] | None = None
+        self._starting: asyncio.Future[str] | None = None
+        self._silence_seconds = config.agent_silence_seconds
 
     async def _request(self, method: str, path: str, payload: dict | None = None) -> dict:
         try:
@@ -54,7 +55,7 @@ class HermesClient:
                 if response.status >= 400:
                     raise AgentUnavailable(f"Hermes {path}: HTTP {response.status} {(await response.text())[:300]}")
                 return await response.json()
-        except CONNECTION_ERRORS as exc:
+        except (*CONNECTION_ERRORS, aiohttp.ClientError, ValueError) as exc:  # the last two: not JSON
             raise AgentUnavailable(f"Hermes {path}: {exc!r}") from exc
 
     async def health(self) -> dict:
@@ -63,9 +64,8 @@ class HermesClient:
     async def ask(self, text: str, session_id: str) -> AsyncIterator[str]:
         """Yield the answer as text deltas."""
         # Shielded: if we are cancelled mid-request, stop() still learns which run to interrupt.
-        self._starting = asyncio.ensure_future(self._request("POST", "/v1/runs", {
-            "input": text, "session_id": session_id, "instructions": self._instructions}))
-        run_id = (await asyncio.shield(self._starting))["run_id"]
+        self._starting = asyncio.ensure_future(self._start(text, session_id))
+        run_id = await asyncio.shield(self._starting)
         self._run_id, self._starting = run_id, None
         streamed = False
         async for event in self._events(run_id):
@@ -79,7 +79,7 @@ class HermesClient:
                 case "message.interim":  # a remark before a tool call; keep it apart from what follows
                     yield "\n" if event.get("already_streamed") else event.get("text", "") + "\n"
                 case "approval.request":
-                    await self._deny(event)
+                    await self._deny(run_id, event)
                 case "run.completed":
                     self._run_id = None
                     if not streamed and event.get("output"):
@@ -93,6 +93,14 @@ class HermesClient:
                     raise self._failure(str(event.get("error") or event.get("turn_exit_reason") or "run failed"))
         raise AgentUnavailable("event stream ended early")
 
+    async def _start(self, text: str, session_id: str) -> str:
+        answer = await self._request("POST", "/v1/runs", {
+            "input": text, "session_id": session_id, "instructions": self._instructions})
+        try:
+            return answer["run_id"]
+        except (KeyError, TypeError) as exc:
+            raise AgentUnavailable(f"Hermes started no run: {str(answer)[:300]}") from exc
+
     async def _events(self, run_id: str) -> AsyncIterator[dict]:
         try:
             # Hermes sends a keepalive comment every 10 s, so a silent minute means it is gone.
@@ -101,18 +109,28 @@ class HermesClient:
                                       read_bufsize=2**20) as response:
                 if response.status != 200:
                     raise AgentUnavailable(f"Hermes events: HTTP {response.status}")
-                async for line in response.content:
-                    if line.startswith(b"data:"):
-                        yield json.loads(line[5:])
-        except CONNECTION_ERRORS as exc:
+                while (event := await self._next_event(response.content)) is not None:
+                    yield event
+        except (*CONNECTION_ERRORS, aiohttp.ClientError, ValueError) as exc:
             raise AgentUnavailable(f"Hermes events: {exc!r}") from exc
 
-    async def _deny(self, event: dict) -> None:
+    async def _next_event(self, stream: aiohttp.StreamReader) -> dict | None:
+        """None at the end of the stream. Keepalives alone do not prove that the run is getting anywhere."""
+        try:
+            async with asyncio.timeout(self._silence_seconds):
+                async for line in stream:
+                    if line.startswith(b"data:"):
+                        return json.loads(line[5:])
+        except TimeoutError as exc:
+            raise AgentUnavailable(f"Hermes events: no progress, the limit is {self._silence_seconds:.0f} s") from exc
+        return None
+
+    async def _deny(self, run_id: str, event: dict) -> None:
         """Nobody can review a command by voice, so every approval request is refused."""
         log.warning("denied a tool approval request: %s", str(event.get("description", ""))[:200])
         body = {"request_id": event.get("prompt_id") or event.get("request_id"),
                 "execution_generation": event.get("execution_generation"), "choice": "deny"}
-        await self._request("POST", f"/v1/runs/{event['run_id']}/approval", body)
+        await self._request("POST", f"/v1/runs/{run_id}/approval", body)
 
     @staticmethod
     def _failure(detail: str) -> VoiceError:
@@ -125,7 +143,7 @@ class HermesClient:
         self._run_id = self._starting = None
         try:
             if run_id is None and starting is not None:
-                run_id = (await starting)["run_id"]
+                run_id = await starting
             if run_id:
                 await self._request("POST", f"/v1/runs/{run_id}/stop")
         except VoiceError as exc:

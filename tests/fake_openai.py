@@ -24,12 +24,14 @@ class FakeOpenAI:
     def __init__(self) -> None:
         self.transcript = "Привет, как дела?"
         self.transcription_status = 200
+        self.transcription_answer: dict = {}  # replaces the usual answer
         self.realtime_status = 101
         self.spoken: list[str] = []
         self.forms: list[dict] = []
         self.sessions: list[dict] = []
         self.audio_seconds = 0.6
         self.fail_speech = False
+        self.malformed_speech = False
         self.speech: list[dict] = []
         self.speech_status = 200
         self.speech_rate: int | None = None
@@ -82,6 +84,8 @@ class FakeOpenAI:
             return self._error(401, "invalid_api_key")
         if self.transcription_status != 200:
             return self._error(self.transcription_status, "insufficient_quota")
+        if self.transcription_answer:
+            return web.Response(**self.transcription_answer)
         posted = await request.post()
         form = dict(posted.items())
         if "languages[]" in posted:
@@ -178,9 +182,10 @@ class FakeOpenAI:
                 self.spoken.append(text)
                 count = int(24000 * 0.1)
                 block = (np.sin(np.arange(count) * 2 * np.pi * 440 / 24000) * 8000).astype("<i2").tobytes()
+                delta = "A" if self.malformed_speech else base64.b64encode(block).decode()
                 for _ in range(round(self.audio_seconds * 10)):
                     await socket.send_json({"type": "response.output_audio.delta", "response_id": "resp_1",
-                                            "delta": base64.b64encode(block).decode()})
+                                            "delta": delta})
                 await socket.send_json({"type": "response.output_audio.done", "response_id": "resp_1"})
                 await socket.send_json({"type": "response.output_audio_transcript.done",
                                         "response_id": "resp_1", "transcript": text})

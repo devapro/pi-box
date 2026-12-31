@@ -20,7 +20,7 @@ from pibox_voice import stt, tts, wake
 from pibox_voice.assistant import Assistant, State
 from pibox_voice.audio import Microphone, Speaker
 from pibox_voice.config import Config
-from pibox_voice.errors import VoiceError
+from pibox_voice.errors import AgentUnavailable, VoiceError
 from pibox_voice.hermes import HermesClient
 from pibox_voice.leds import Leds
 from pibox_voice.player import Player
@@ -334,6 +334,58 @@ def test_failures_are_spoken(bench, fault):
             await bench.state(State.IDLE)
     asyncio.run(scenario())
     assert bench.loud_seconds()[-1] > 0.5
+
+
+BAD_ANSWERS = [{"text": "<html>Log in</html>", "content_type": "text/html"},
+               {"text": "not json", "content_type": "application/json"},
+               {"text": "{}", "content_type": "application/json"}]
+
+
+@pytest.mark.parametrize("answer", BAD_ANSWERS)
+def test_unexpected_answers_become_voice_errors(bench, answer):
+    bench.openai.transcription_answer = bench.hermes.start_answer = answer
+
+    async def scenario():
+        async with bench.running() as box:
+            with pytest.raises(VoiceError):
+                await box._stt.transcribe(bytes(3200))
+            with pytest.raises(AgentUnavailable):
+                await anext(box._agent.ask("Вопрос", "session"))
+            await box._agent.stop()  # there is nothing to stop, and it is not a crash
+    asyncio.run(scenario())
+
+
+def test_malformed_speech_becomes_a_voice_error(bench):
+    bench.openai.malformed_speech = True
+
+    async def scenario():
+        async with bench.running() as box:
+            with pytest.raises(VoiceError, match="unexpected answer"):
+                async for _ in box._tts.synthesize("Привет"):
+                    pass
+    asyncio.run(scenario())
+
+
+def test_hung_run_is_stopped_and_reported(bench):
+    bench.hermes.hung = True
+
+    async def scenario():
+        async with bench.running(agent_silence_seconds=0.5):
+            await ask(bench, State.THINKING)
+            await bench.state(State.SPEAKING, 5)
+            await bench.state(State.IDLE)
+    asyncio.run(scenario())
+    assert bench.hermes.stopped == ["run_1"] and not bench.openai.spoken
+    assert bench.loud_seconds()[-1] > 0.5
+
+
+def test_slow_run_that_makes_progress_is_not_stopped(bench):
+    bench.hermes.answer, bench.hermes.delay = ["раз ", "два ", "три ", "четыре ", "пять."], 0.4
+
+    async def scenario():
+        async with bench.running(agent_silence_seconds=1.2) as box:
+            return "".join([delta async for delta in box._agent.ask("Вопрос", "session")])
+    assert asyncio.run(scenario()) == "раз два три четыре пять."  # takes 2 s
 
 
 def test_piper_replaces_a_failed_cloud_voice(bench, monkeypatch):
