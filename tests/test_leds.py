@@ -6,7 +6,7 @@ import types
 
 import pytest
 
-from pibox_voice.leds import ERROR, LISTEN, THINK, Leds, blink
+from pibox_voice.device.leds import ERROR, LISTEN, THINK, Leds, blink
 
 
 class Value(enum.Enum):
@@ -67,7 +67,7 @@ def test_missing_gpio_is_not_fatal(lines, monkeypatch):
 
 
 def test_error_pattern_lights_them_in_turn(lines, monkeypatch):
-    monkeypatch.setattr("pibox_voice.leds.STEP_SECONDS", 0)
+    monkeypatch.setattr("pibox_voice.device.leds.STEP_SECONDS", 0)
     leds, seen = Leds(23, 24), []
     show = leds.show
 

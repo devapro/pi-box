@@ -17,8 +17,8 @@ from dataclasses import replace
 
 from aiohttp import web
 
-from .bluetooth import Bluetooth
-from .camera import Camera
+from .device.bluetooth import Bluetooth
+from .device.camera import Camera
 from .errors import ToolError
 from .home import MAX_DEVICES, Home
 from .media import MAX_TRACKS, Library

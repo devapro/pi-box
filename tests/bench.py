@@ -13,10 +13,10 @@ import fake_hermes
 import fake_openai
 from pibox_voice import stt, tts, wake
 from pibox_voice.assistant import Assistant, State
-from pibox_voice.audio import Microphone, Speaker
+from pibox_voice.device.audio import Microphone, Speaker
 from pibox_voice.config import Config
 from pibox_voice.hermes import HermesClient
-from pibox_voice.leds import Leds
+from pibox_voice.device.leds import Leds
 from pibox_voice.player import Player
 
 HERE = Path(__file__).parent

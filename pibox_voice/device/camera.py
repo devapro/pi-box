@@ -4,7 +4,7 @@ from __future__ import annotations
 import asyncio
 import re
 
-from .errors import ToolError
+from ..errors import ToolError
 
 PROGRAM = "rpicam-still"
 TIMEOUT = 20

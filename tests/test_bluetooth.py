@@ -12,8 +12,8 @@ from dbus_fast import Message, MessageType, Variant
 from dbus_fast.aio import MessageBus
 from dbus_fast.errors import AuthError
 
-from pibox_voice.audio import Speaker
-from pibox_voice.bluetooth import Bluetooth
+from pibox_voice.device.audio import Speaker
+from pibox_voice.device.bluetooth import Bluetooth
 from pibox_voice.errors import ToolError
 from pibox_voice.memory import Memory
 
@@ -152,7 +152,7 @@ def scenario(function):
             monkeypatch.setenv(name, f"unix:path={socket}")
         monkeypatch.setenv("PIBOX_FAKE_AUDIO", str(tmp_path))
         monkeypatch.setenv("PATH", f"{HERE / 'bin'}:{os.environ['PATH']}")
-        monkeypatch.setattr("pibox_voice.bluetooth.NEW_DEVICE_SECONDS", 1)
+        monkeypatch.setattr("pibox_voice.device.bluetooth.NEW_DEVICE_SECONDS", 1)
         monkeypatch.setattr(Bluetooth, "WATCH_SECONDS", 0.05)
         monkeypatch.setattr(Bluetooth, "RETRIES", (0.2, 0.2))
         daemon = subprocess.Popen(["dbus-daemon", f"--config-file={tmp_path / 'bus.conf'}", "--nofork"])

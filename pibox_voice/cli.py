@@ -9,10 +9,11 @@ import uuid
 import aiohttp
 import numpy as np
 
-from . import leds, tts
+from . import tts
 from .assistant import prefetch
-from .audio import FRAME_MS, Microphone, Speaker, find_device
 from .config import Config
+from .device import leds
+from .device.audio import FRAME_MS, Microphone, Speaker, find_device
 from .hermes import HermesClient
 from .memory import Memory
 from .pcm import MIC_RATE, SPEECH_RATE, decibels, tone

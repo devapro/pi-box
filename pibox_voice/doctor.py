@@ -7,12 +7,13 @@ import wave
 
 import aiohttp
 
-from . import camera, hermes, stt, tts, wake
+from . import hermes, stt, tts, wake
 from .assistant import ASSETS
-from .audio import Speaker
-from .bluetooth import Bluetooth
 from .cli import record
 from .config import Config, ConfigError
+from .device import camera
+from .device.audio import Speaker
+from .device.bluetooth import Bluetooth
 from .errors import CONNECTION_ERRORS, KeyRejected, NetworkError, ToolError, VoiceError
 from .home import Home
 from .memory import Memory

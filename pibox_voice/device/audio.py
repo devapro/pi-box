@@ -16,8 +16,8 @@ from pathlib import Path
 
 import numpy as np
 
-from .errors import SpeakerError
-from .pcm import SPEECH_RATE, loudness
+from ..errors import SpeakerError
+from ..pcm import SPEECH_RATE, loudness
 
 log = logging.getLogger(__name__)
 

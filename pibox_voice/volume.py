@@ -1,7 +1,7 @@
 """The two volumes that can be changed by voice, remembered across restarts."""
 from __future__ import annotations
 
-from .audio import Speaker
+from .device.audio import Speaker
 from .errors import ToolError
 from .memory import Memory
 from .player import Player

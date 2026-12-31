@@ -16,7 +16,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from .audio import last_line, reap
+from .device.audio import last_line, reap
 from .errors import SpeakerError, ToolError
 from .pcm import loudness
 

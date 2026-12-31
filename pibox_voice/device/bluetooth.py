@@ -14,9 +14,9 @@ from dbus_fast import BusType, DBusError, Message, MessageType, Variant
 from dbus_fast.aio import MessageBus
 from dbus_fast.service import ServiceInterface, dbus_method
 
+from ..errors import ToolError
+from ..memory import Memory
 from .audio import Speaker
-from .errors import ToolError
-from .memory import Memory
 
 log = logging.getLogger(__name__)
 

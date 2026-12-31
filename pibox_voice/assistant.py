@@ -11,8 +11,8 @@ from enum import Enum
 from typing import Protocol
 
 from .config import ROOT, Config
+from .device.leds import ERROR, LISTEN, NOT_READY, OFF, THINK, Leds, Pattern, blink
 from .errors import VoiceError
-from .leds import ERROR, LISTEN, NOT_READY, OFF, THINK, Leds, Pattern, blink
 from .pcm import SPEECH_RATE, tone
 from .player import Player
 from .recorder import Recorder

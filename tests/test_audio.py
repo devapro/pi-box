@@ -10,8 +10,8 @@ from unittest.mock import MagicMock
 import numpy as np
 import pytest
 
-from pibox_voice import button
-from pibox_voice.audio import HW_FRAME_BYTES, Microphone, MicConverter, Speaker, SpeakerConverter, find_device
+from pibox_voice.device import button
+from pibox_voice.device.audio import HW_FRAME_BYTES, Microphone, MicConverter, Speaker, SpeakerConverter, find_device
 from pibox_voice.errors import SpeakerError
 
 

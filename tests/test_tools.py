@@ -14,9 +14,9 @@ import numpy as np
 import pytest
 from aiohttp import web
 
-from pibox_voice.audio import Speaker
-from pibox_voice.bluetooth import Bluetooth
-from pibox_voice.camera import Camera
+from pibox_voice.device.audio import Speaker
+from pibox_voice.device.bluetooth import Bluetooth
+from pibox_voice.device.camera import Camera
 from pibox_voice.errors import ToolError
 from pibox_voice.media import Library, safe_name, seconds
 from pibox_voice.memory import Memory

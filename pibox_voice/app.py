@@ -9,11 +9,12 @@ from dataclasses import dataclass
 
 import aiohttp
 
-from . import button, camera, leds, stt, tts, wake
+from . import stt, tts, wake
 from .assistant import Assistant
-from .audio import Microphone, Speaker, find_device
-from .bluetooth import Bluetooth
 from .config import Config
+from .device import button, camera, leds
+from .device.audio import Microphone, Speaker, find_device
+from .device.bluetooth import Bluetooth
 from .hermes import HermesClient
 from .home import Home
 from .media import Library
