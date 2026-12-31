@@ -5,6 +5,7 @@ import asyncio
 import itertools
 import logging
 
+from ..status import State, Status
 from .button import CHIP
 
 log = logging.getLogger(__name__)
@@ -60,3 +61,47 @@ async def blink(leds: Leds, pattern: Pattern) -> None:
     for step in itertools.cycle(pattern):
         leds.show(*step)
         await asyncio.sleep(STEP_SECONDS)
+
+
+def pattern_for(status: Status) -> Pattern:
+    """The order of the checks is the priority."""
+    if status.camera:  # people nearby must notice every photo
+        return ((LISTEN, THINK),)
+    if status.recording:
+        return ((LISTEN,),)
+    if status.state is State.THINKING:
+        return ((THINK,),)
+    if status.fault or status.error:
+        return ERROR
+    if not status.agent_ready and status.state is State.IDLE:
+        return NOT_READY
+    return OFF
+
+
+class Indicator:
+    """Shows the status of the assistant with the LEDs: one of its watchers."""
+
+    def __init__(self, leds: Leds) -> None:
+        self._leds = leds
+        self._shown: Pattern = OFF
+        self._blinking: asyncio.Task | None = None
+
+    def __call__(self, status: Status) -> None:
+        pattern = pattern_for(status)
+        if pattern == self._shown:  # blinking must not start over
+            return
+        self._shown = pattern
+        self._stop_blinking()
+        if len(pattern) == 1:
+            self._leds.show(*pattern[0])
+        else:
+            self._blinking = asyncio.create_task(blink(self._leds, pattern))
+
+    def _stop_blinking(self) -> None:
+        if self._blinking:
+            self._blinking.cancel()
+            self._blinking = None
+
+    def close(self) -> None:
+        self._stop_blinking()
+        self._leds.close()

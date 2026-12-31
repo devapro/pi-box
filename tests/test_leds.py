@@ -6,7 +6,8 @@ import types
 
 import pytest
 
-from pibox_voice.device.leds import ERROR, LISTEN, THINK, Leds, blink
+from pibox_voice.device.leds import ERROR, LISTEN, THINK, Indicator, Leds, blink
+from pibox_voice.status import State, Status
 
 
 class Value(enum.Enum):
@@ -80,3 +81,31 @@ def test_error_pattern_lights_them_in_turn(lines, monkeypatch):
     with pytest.raises(asyncio.CancelledError):
         asyncio.run(blink(leds, ERROR))
     assert seen == [(1, 0), (0, 1), (1, 0), (0, 1)]
+
+
+@pytest.mark.parametrize("status, lit", [
+    (Status(State.LISTENING), (0, 0)),  # the tone still sounds
+    (Status(State.LISTENING, recording=True, fault=True), (1, 0)),
+    (Status(State.THINKING, fault=True), (0, 1)),
+    (Status(State.LISTENING, recording=True, camera=True), (1, 1)),
+    (Status(State.SPEAKING, agent_ready=False), (0, 0)),
+])
+def test_indicator_shows_the_most_important(lines, status, lit):
+    Indicator(Leds(23, 24))(status)
+    assert (lines[23], lines[24]) == lit
+
+
+@pytest.mark.parametrize("status", [Status(agent_ready=False), Status(error=True), Status(fault=True)])
+def test_everything_is_off_after_closing(lines, monkeypatch, status):
+    monkeypatch.setattr("pibox_voice.device.leds.STEP_SECONDS", 0.01)
+
+    async def scenario():
+        indicator = Indicator(Leds(23, 24))
+        indicator(status)
+        await asyncio.sleep(0.005)
+        assert lines[23] == 1
+        indicator.close()
+        await asyncio.sleep(0.03)
+        assert lines == {23: 0, 24: 0, "released": True}
+        assert len(asyncio.all_tasks()) == 1
+    asyncio.run(scenario())

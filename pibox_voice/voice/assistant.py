@@ -4,19 +4,20 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
+import traceback
 import uuid
 import wave
-from collections.abc import AsyncIterator, Coroutine
-from enum import Enum
+from collections.abc import AsyncIterator, Coroutine, Iterable
+from dataclasses import replace
 from typing import Protocol
 
 from ..config import ROOT, Config
-from ..device.leds import ERROR, LISTEN, NOT_READY, OFF, THINK, Leds, Pattern, blink
 from ..errors import VoiceError
 from ..music.player import Player
 from ..pcm import SPEECH_RATE, tone
 from ..speech.stt import Transcriber
 from ..speech.tts import Synthesizer
+from ..status import State, Status, Watcher
 from .recorder import Recorder
 from .text import SentenceSplitter, cut_notice
 from .wake import WakeWord
@@ -29,13 +30,6 @@ TONE_HEARD = tone((880, 0.06))
 TONE_WAIT = tone((520, 0.05), (0, 0.07), (520, 0.05), level=0.15)
 TONE_PHOTO = tone((1800, 0.03), (0, 0.04), (1300, 0.05))
 TONE_NOTHING = tone((440, 0.08), (330, 0.10), level=0.2)
-
-
-class State(Enum):
-    IDLE = "idle"
-    LISTENING = "listening"
-    THINKING = "thinking"
-    SPEAKING = "speaking"
 
 
 class Agent(Protocol):
@@ -76,11 +70,11 @@ async def prefetch[T](source: AsyncIterator[T], size: int) -> AsyncIterator[T]:
 
 class Assistant:
     def __init__(self, config: Config, wake: WakeWord, stt: Transcriber, agent: Agent, tts: Synthesizer,
-                 speaker, player: Player, leds: Leds, recorder=Recorder) -> None:
+                 speaker, player: Player, watchers: Iterable[Watcher] = (), recorder=Recorder) -> None:
         self._config = config
         self._wake, self._stt, self._agent, self._tts = wake, stt, agent, tts
-        self._speaker, self._player, self._leds, self._new_recorder = speaker, player, leds, recorder
-        self.state = State.IDLE
+        self._speaker, self._player, self._new_recorder = speaker, player, recorder
+        self._watchers, self.status = tuple(watchers), Status()
         self._task: asyncio.Task | None = None
         self._background: set[asyncio.Task] = set()
         self._recorder: Recorder | None = None
@@ -88,12 +82,12 @@ class Assistant:
         self._muted_until = 0.0
         self._session_id = ""
         self._last_turn = float("-inf")
-        # What the LEDs depend on besides the state, see _pattern().
-        self._shown: Pattern = OFF
-        self._blinking: asyncio.Task | None = None
-        self._shooting = self._fault = self._error = self._agent_down = False
         self._error_timer: asyncio.TimerHandle | None = None
         self.heard = (0, "")  # number and text of the last question: a risky action needs the user's own words
+
+    @property
+    def state(self) -> State:
+        return self.status.state
 
     # --- inputs: both run in the event loop and never block ---
 
@@ -116,22 +110,31 @@ class Assistant:
 
     def on_fault(self, active: bool) -> None:
         """A lasting fault of the microphone has begun or is over."""
-        self._fault = active
         if active:
             self._recorded.set()  # _listen() must not wait for a recording that will never end
-        self._refresh_leds()
+        self._update(fault=active)
 
     # --- state changes ---
 
-    def _set_state(self, state: State) -> None:
-        if state is not self.state:
-            log.info("%s -> %s", self.state.value, state.value)
-            self.state = state
-        self._refresh_leds()
+    def _update(self, **changes) -> None:
+        """The only way to change the status: tells the watchers if anything has really changed."""
+        old, new = self.status, replace(self.status, recording=self._recorder is not None, **changes)
+        if new == old:
+            return
+        if new.state is not old.state:
+            log.info("%s -> %s", old.state.value, new.state.value)
+        self.status = new
+        for watcher in self._watchers:
+            try:
+                watcher(new)
+            except Exception as exc:  # an output must never break the conversation
+                # Without the message of the exception: it may quote the question or the answer.
+                log.error("watcher %r failed: %s\n%s", watcher, type(exc).__name__,
+                          "".join(traceback.format_tb(exc.__traceback__)))
 
     def _start(self) -> None:
         self._player.hold()  # the sound card is needed, and the microphone must not hear the music
-        self._set_state(State.LISTENING)
+        self._update(state=State.LISTENING)
         self._clear_error()
         self._task = asyncio.create_task(self._conversation())
         self._task.add_done_callback(self._finished)
@@ -151,7 +154,7 @@ class Assistant:
     def _idle(self) -> None:
         self._recorder = None
         self._wake.reset()
-        self._set_state(State.IDLE)
+        self._update(state=State.IDLE)
         self._player.release()
 
     def _finished(self, task: asyncio.Task) -> None:
@@ -172,69 +175,35 @@ class Assistant:
         if not task.cancelled() and (error := task.exception()):
             log.error("background task %s failed", task.get_coro().__qualname__, exc_info=error)
 
-    # --- LEDs ---
-
-    def _pattern(self) -> Pattern:
-        """What the LEDs show now. The order of the checks is the priority."""
-        if self._shooting:  # people nearby must notice every photo
-            return ((LISTEN, THINK),)
-        if self._recorder:  # not all of LISTENING: during the tone nothing is recorded yet
-            return ((LISTEN,),)
-        if self.state is State.THINKING:
-            return ((THINK,),)
-        if self._fault or self._error:
-            return ERROR
-        if self._agent_down and self.state is State.IDLE:
-            return NOT_READY
-        return OFF
-
-    def _refresh_leds(self) -> None:
-        """Called after every change that _pattern() depends on."""
-        pattern = self._pattern()
-        if pattern == self._shown:
-            return
-        self._shown = pattern
-        if self._blinking:
-            self._blinking.cancel()
-            self._blinking = None
-        if len(pattern) == 1:
-            self._leds.show(*pattern[0])
-        else:
-            self._blinking = self._spawn(blink(self._leds, pattern))
-
     def _clear_error(self) -> None:
         if self._error_timer:
             self._error_timer.cancel()
             self._error_timer = None
-        self._error = False
-        self._refresh_leds()
+        self._update(error=False)
 
     # --- readiness: Hermes takes a minute or more to start, long after this service ---
 
     async def watch_agent(self, retry_seconds: float = 1, check_seconds: float = 10) -> None:
-        """Blink both LEDs whenever Hermes does not respond. Runs until cancelled."""
+        """Keep agent_ready up to date. Runs until cancelled."""
         try:
             while True:
                 try:
                     await self._agent.health()
                 except Exception as exc:  # whatever is wrong, it is not ready
-                    if not self._agent_down:
+                    if self.status.agent_ready:
                         log.warning("waiting for Hermes: %s", exc)
-                    self._agent_down = True
+                    self._update(agent_ready=False)
                 else:
-                    if self._agent_down:
+                    if not self.status.agent_ready:
                         log.info("Hermes is ready")
-                    self._agent_down = False
-                self._refresh_leds()
-                await asyncio.sleep(retry_seconds if self._agent_down else check_seconds)
+                    self._update(agent_ready=True)
+                await asyncio.sleep(check_seconds if self.status.agent_ready else retry_seconds)
         finally:
-            self._agent_down = False
-            self._refresh_leds()
+            self._update(agent_ready=True)  # nobody checks any more, so there is nothing to report
 
     def on_camera(self, active: bool) -> None:
-        """Every photo is announced: both LEDs are lit meanwhile, and a click sounds if the speaker is free."""
-        self._shooting = active
-        self._refresh_leds()
+        """Every photo is announced: the watchers show it, and a click sounds if the speaker is free."""
+        self._update(camera=active)
         if active and not self._speaker.busy:
             self._spawn(self._speaker.play(TONE_PHOTO))
 
@@ -244,7 +213,7 @@ class Assistant:
         wait = self._config.no_speech_seconds
         try:
             while wait and (audio := await self._listen(wait)):
-                self._set_state(State.THINKING)
+                self._update(state=State.THINKING)
                 self._spawn(self._speaker.play(TONE_HEARD))
                 text = await self._stt.transcribe(audio)
                 if not any(char.isalnum() for char in text):
@@ -253,6 +222,7 @@ class Assistant:
                     return
                 log.info("question: %d characters", len(text))
                 self.heard = (self.heard[0] + 1, text)
+                self._update(question=text, answer="")
                 await self._answer(text)
                 # Music must not wait for a follow-up that rarely comes.
                 wait = 0 if self._player.active else self._config.followup_seconds
@@ -265,21 +235,20 @@ class Assistant:
 
     async def _fail(self, error: VoiceError) -> None:
         self._spawn(self._agent.stop())
-        self._error = True
-        self._set_state(State.SPEAKING)
+        self._update(state=State.SPEAKING, error=True)
         await self._say_error(error)
         self._error_timer = asyncio.get_running_loop().call_later(self._config.error_light_seconds, self._clear_error)
 
     async def _listen(self, no_speech_seconds: float) -> bytes | None:
         self._recorder = None
-        self._set_state(State.LISTENING)
+        self._update(state=State.LISTENING)
         self._recorded.clear()
         self._check_microphone()
         await self._speaker.play(TONE_LISTEN)
         # Do not record the tail of our own sound still travelling through the buffers.
         self._muted_until = asyncio.get_running_loop().time() + self._config.tail_seconds
         recorder = self._recorder = self._new_recorder(self._config, no_speech_seconds)
-        self._refresh_leds()
+        self._update()  # `recording` follows the recorder
         # The recorder counts frames, so without them it would never finish.
         limit = no_speech_seconds + self._config.max_record_seconds + self._config.listen_margin_seconds
         try:
@@ -293,7 +262,7 @@ class Assistant:
         return recorder.result()
 
     def _check_microphone(self) -> None:
-        if self._fault:
+        if self.status.fault:
             raise VoiceError("the microphone does not work")
 
     async def _answer(self, text: str) -> None:
@@ -302,7 +271,7 @@ class Assistant:
 
         def speaking() -> None:
             waiting.cancel()
-            self._set_state(State.SPEAKING)
+            self._update(state=State.SPEAKING)
 
         try:
             sentences = prefetch(self._sentences(text), 50)
@@ -340,6 +309,7 @@ class Assistant:
     async def _speech(self, sentences: AsyncIterator[str]) -> AsyncIterator[bytes]:
         async with contextlib.aclosing(sentences):
             async for sentence in sentences:
+                self._update(answer=f"{self.status.answer} {sentence}".lstrip())
                 async with contextlib.aclosing(self._tts.synthesize(sentence)) as chunks:
                     async for chunk in chunks:
                         yield chunk
@@ -361,15 +331,13 @@ class Assistant:
             pcm, rate = TONE_NOTHING, SPEECH_RATE
         try:
             await self._speaker.play(pcm, rate)
-        except Exception as exc:  # the speaker itself may be what has failed; the LEDs still show it
+        except Exception as exc:  # the speaker itself may be what has failed; the watchers still show it
             log.error("cannot say the error: %r", exc)
 
     async def close(self) -> None:
         if self.state is not State.IDLE:
             self._cancel()
         self._clear_error()
-        if self._blinking:
-            self._blinking.cancel()
         await self._player.close()
         if self._background:
             await asyncio.wait(self._background, timeout=2)
