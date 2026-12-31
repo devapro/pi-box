@@ -385,6 +385,7 @@ uvx --from shellcheck-py shellcheck install.sh pibox deploy/*.sh
 
 - [docs/SPEC.en.md](docs/SPEC.en.md) – the specification and the decisions made.
 - `pibox_voice/` – the voice daemon (its packages are described in section 5 of the specification), `deploy/` – Hermes configuration and systemd services, `tests/` – tests and fake services.
+- A display or another output is added without changing `Assistant`: see "Showing the state" in the same section and the `Display` example in `tests/test_assistant.py`.
 
 ## Licences of the included files
 
