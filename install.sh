@@ -125,8 +125,8 @@ pip_install() {
 # The local engine in use: STT_PROVIDER itself, or STT_FALLBACK next to a cloud one. The other is not downloaded.
 install_local_stt() {
     local engine name sum unpacked target
-    engine="$(env_get STT_PROVIDER openai | tr '[:upper:]' '[:lower:]')"
-    case "$engine" in tinyasr | gigaam) ;; *) engine="$(env_get STT_FALLBACK tinyasr | tr '[:upper:]' '[:lower:]')" ;; esac
+    engine="$(env_get STT_PROVIDER)"
+    case "$engine" in openai | openrouter) engine="$(env_get STT_FALLBACK)" ;; esac
     case "$engine" in
         tinyasr)
             info "Локальное распознавание речи TinyASR"
@@ -149,6 +149,8 @@ install_local_stt() {
                 fetch "$GIGAAM_URL/$name" "$sum" "$ROOT/models/gigaam/$name"
             done
             ;;
+        none) ;;
+        *) die "install.sh не умеет устанавливать распознавание $engine" ;;
     esac
 }
 
@@ -158,7 +160,7 @@ install_voice() {
         python3 -m venv --clear "$VENV"
     fi
     pip_install -r "$ROOT/requirements.txt"
-    if [ "$(env_get INSTALL_PIPER true)" = true ] || [ "$(env_get TTS_ENGINE)" = piper ]; then
+    if [ "$(env_choice INSTALL_PIPER true)" = true ] || [ "$(env_get TTS_ENGINE)" = piper ]; then
         info "Локальный голос Piper"
         pip_install -r "$ROOT/requirements-piper.txt"
         fetch "$PIPER_URL/ru_RU-dmitri-medium.onnx" "$PIPER_SHA256" "$ROOT/models/ru_RU-dmitri-medium.onnx"
