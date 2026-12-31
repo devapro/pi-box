@@ -16,10 +16,9 @@ import aiohttp
 
 from .config import Config
 from .errors import CONNECTION_ERRORS, NetworkError, VoiceError, openai_error, yandex_error
+from .pcm import SPEECH_RATE, halve, resample
 
 log = logging.getLogger(__name__)
-
-RATE = 24000
 
 INSTRUCTIONS = (
     "Ты диктор, а не собеседник. Каждое сообщение пользователя – готовый текст. "
@@ -31,7 +30,7 @@ INSTRUCTIONS = (
 
 class Synthesizer(Protocol):
     def synthesize(self, text: str) -> AsyncIterator[bytes]:
-        """Yield RATE Hz mono s16 PCM."""
+        """Yield SPEECH_RATE Hz mono s16 PCM."""
     async def prepare(self) -> None: ...
     async def close(self) -> None: ...
 
@@ -76,7 +75,7 @@ class RealtimeSynthesizer:
                 "instructions": INSTRUCTIONS,
                 "audio": {
                     "input": {"turn_detection": None},
-                    "output": {"format": {"type": "audio/pcm", "rate": RATE}, "voice": self._config.tts_voice},
+                    "output": {"format": {"type": "audio/pcm", "rate": SPEECH_RATE}, "voice": self._config.tts_voice},
                 },
             }})
         except CONNECTION_ERRORS as exc:
@@ -154,12 +153,12 @@ class OpenRouterSynthesizer:
                 if not kind.startswith(("audio/pcm", "audio/l16", "audio/L16", "application/octet-stream")):
                     raise VoiceError(f"speech: expected PCM, got {kind}")
                 # The rate is documented per model, 24 kHz for the default one.
-                rate = int(match[1]) if (match := re.search(r"rate=(\d+)", kind)) else RATE
-                if rate == RATE:
+                rate = int(match[1]) if (match := re.search(r"rate=(\d+)", kind)) else SPEECH_RATE
+                if rate == SPEECH_RATE:
                     async for chunk in response.content.iter_any():
                         yield chunk
                 else:
-                    yield resample(await response.read(), rate, RATE)
+                    yield resample(await response.read(), rate, SPEECH_RATE)
         except CONNECTION_ERRORS as exc:
             raise NetworkError(f"speech: {exc!r}") from exc
         except (aiohttp.ClientError, ValueError) as exc:
@@ -169,7 +168,7 @@ class OpenRouterSynthesizer:
 class YandexSynthesizer:
     """SpeechKit API v3: one POST per sentence, the answer is a stream of JSON lines with base64 PCM."""
 
-    SOURCE_RATE = 2 * RATE  # the documented rates are 48, 16 and 8 kHz
+    SOURCE_RATE = 2 * SPEECH_RATE  # the documented rates are 48, 16 and 8 kHz
 
     def __init__(self, config: Config, http: aiohttp.ClientSession) -> None:
         self._config, self._http = config, http
@@ -267,20 +266,7 @@ class PiperSynthesizer:
                 await process.wait()
         if process.returncode or not output:
             raise VoiceError(f"piper: {error.decode(errors='replace')[-300:]}")
-        yield resample(output, source_rate, RATE)
-
-
-def resample(pcm: bytes, source: int, target: int) -> bytes:
-    import numpy as np
-    samples = np.frombuffer(pcm[:len(pcm) & ~1], "<i2")
-    positions = np.arange(int(len(samples) * target / source)) * source / target
-    return np.interp(positions, np.arange(len(samples)), samples).astype("<i2").tobytes()
-
-
-def halve(pcm: bytes) -> bytes:
-    """Half the sample rate. Unlike resample(), leaves no seams between chunks of a stream."""
-    import numpy as np
-    return np.frombuffer(pcm, "<i2").reshape(-1, 2).mean(axis=1).astype("<i2").tobytes()
+        yield resample(output, source_rate, SPEECH_RATE)
 
 
 class FallbackSynthesizer:

@@ -10,11 +10,12 @@ import aiohttp
 import numpy as np
 
 from . import leds, tts
-from .assistant import RATE, prefetch
-from .audio import FRAME_MS, MIC_RATE, Microphone, Speaker, find_device, tone
+from .assistant import prefetch
+from .audio import FRAME_MS, Microphone, Speaker, find_device
 from .config import Config
 from .hermes import HermesClient
 from .memory import Memory
+from .pcm import MIC_RATE, SPEECH_RATE, decibels, tone
 from .text import SentenceSplitter
 from .volume import Volume
 
@@ -38,7 +39,7 @@ async def say(config: Config, text: str) -> int:
         try:
             await engine.prepare()
             await builtin_speaker(config).play_stream(
-                prefetch(sentences(), 100), RATE)
+                prefetch(sentences(), 100), SPEECH_RATE)
         finally:
             await engine.close()
     return 0
@@ -52,11 +53,6 @@ async def ask(config: Config, text: str) -> int:
             answer += delta
     print()
     return await say(config, answer) if answer.strip() else 1
-
-
-def decibels(pcm: bytes) -> float:
-    samples = np.frombuffer(pcm, "<i2").astype(np.float64)
-    return 20 * math.log10(max(math.sqrt(float((samples ** 2).mean())), 1) / 32768) if len(samples) else -90.3
 
 
 async def record(config: Config, seconds: float) -> bytes:

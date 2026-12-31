@@ -9,13 +9,14 @@ import aiohttp
 
 from . import camera, hermes, stt, tts, wake
 from .assistant import ASSETS
-from .audio import MIC_RATE, Speaker
+from .audio import Speaker
 from .bluetooth import Bluetooth
-from .cli import decibels, record
+from .cli import record
 from .config import Config, ConfigError
 from .errors import CONNECTION_ERRORS, KeyRejected, NetworkError, ToolError, VoiceError
 from .home import Home
 from .memory import Memory
+from .pcm import MIC_RATE, decibels, resample
 
 
 async def check_cloud(config: Config, http: aiohttp.ClientSession, report) -> None:
@@ -78,7 +79,7 @@ async def check_local_stt(config: Config, report) -> None:
         return
     title = "распознавание речи" if engine == config.stt_provider else "запасное распознавание"
     with wave.open(str(ASSETS / "no_network.wav")) as source:
-        pcm = tts.resample(source.readframes(source.getnframes()), source.getframerate(), MIC_RATE)
+        pcm = resample(source.readframes(source.getnframes()), source.getframerate(), MIC_RATE)
     transcriber = stt.LocalTranscriber(config, engine, keep=True)
     try:
         started = time.monotonic()

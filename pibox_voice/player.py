@@ -18,6 +18,7 @@ import numpy as np
 
 from .audio import last_line, reap
 from .errors import SpeakerError, ToolError
+from .pcm import loudness
 
 log = logging.getLogger(__name__)
 
@@ -226,5 +227,4 @@ class Player:
             return exc.partial
 
     def _scale(self, pcm: bytes) -> bytes:
-        gain = (self.volume / 100) ** 2  # squared: closer to perceived loudness
-        return (np.frombuffer(pcm[:len(pcm) & ~1], "<i2") * gain).astype("<i2").tobytes()
+        return (np.frombuffer(pcm[:len(pcm) & ~1], "<i2") * loudness(self.volume)).astype("<i2").tobytes()

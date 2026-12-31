@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Protocol
 
 from .config import Config, ConfigError
+from .pcm import MIC_RATE
 
 log = logging.getLogger(__name__)
 
@@ -47,7 +48,7 @@ class VoskWake:
     unrelated speech to that word and wakes up on ordinary conversation.
     """
 
-    CHUNK = 2 * 16000 * 160 // 1000  # 160 ms
+    CHUNK = 2 * MIC_RATE * 160 // 1000  # 160 ms
 
     def __init__(self, model_dir: Path, word: str) -> None:
         import vosk
@@ -59,7 +60,7 @@ class VoskWake:
         missing = [item for item in self._words if self._model.vosk_model_find_word(item) < 0]
         if missing or not self._words:
             raise ConfigError(f"Слова нет в словаре Vosk: {' '.join(missing) or 'WAKE_WORD пуст'}")
-        self._recognizer = vosk.KaldiRecognizer(self._model, 16000)
+        self._recognizer = vosk.KaldiRecognizer(self._model, MIC_RATE)
         self.phrase = word
         self.reset()
 

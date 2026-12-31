@@ -10,15 +10,15 @@ from collections.abc import AsyncIterator, Coroutine
 from enum import Enum
 from typing import Protocol
 
-from .audio import tone
 from .config import ROOT, Config
 from .errors import VoiceError
 from .leds import ERROR, LISTEN, NOT_READY, OFF, THINK, Leds, Pattern, blink
+from .pcm import SPEECH_RATE, tone
 from .player import Player
 from .recorder import Recorder
 from .stt import Transcriber
 from .text import SentenceSplitter, cut_notice
-from .tts import RATE, Synthesizer
+from .tts import Synthesizer
 from .wake import WakeWord
 
 log = logging.getLogger(__name__)
@@ -307,7 +307,7 @@ class Assistant:
         try:
             sentences = prefetch(self._sentences(text), 50)
             async with contextlib.aclosing(prefetch(self._speech(sentences), 100)) as audio:
-                await self._speaker.play_stream(audio, RATE, speaking)
+                await self._speaker.play_stream(audio, SPEECH_RATE, speaking)
         finally:
             waiting.cancel()
             self._last_turn = asyncio.get_running_loop().time()
@@ -358,7 +358,7 @@ class Assistant:
                 pcm, rate = source.readframes(source.getnframes()), source.getframerate()
         except (OSError, EOFError, wave.Error) as exc:
             log.error("no recorded phrase %s: %s", path.name, exc)
-            pcm, rate = TONE_NOTHING, RATE
+            pcm, rate = TONE_NOTHING, SPEECH_RATE
         try:
             await self._speaker.play(pcm, rate)
         except Exception as exc:  # the speaker itself may be what has failed; the LEDs still show it

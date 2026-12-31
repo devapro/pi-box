@@ -12,6 +12,7 @@ import fake_openai
 from pibox_voice import stt, tts
 from pibox_voice.assistant import State
 from pibox_voice.errors import AgentUnavailable, VoiceError
+from pibox_voice.pcm import SPEECH_RATE
 
 
 def test_wake_word_to_spoken_answer(bench):
@@ -108,7 +109,7 @@ def test_yandex_audio_is_intact(bench):
         async with bench.running(**YANDEX) as box:
             return b"".join([chunk async for chunk in box._tts.synthesize("+5 и 2+2")])
     samples = np.frombuffer(asyncio.run(scenario()), "<i2").astype(int)
-    assert len(samples) == 5 * tts.RATE
+    assert len(samples) == 5 * SPEECH_RATE
     assert abs(np.diff(samples)).max() < 1000  # no clicks: 440 Hz at this level changes by 920 a sample
     assert bench.openai.speech[0]["text"] == "плюс 5 и 2 плюс 2"
 

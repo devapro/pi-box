@@ -17,11 +17,11 @@ from pathlib import Path
 import numpy as np
 
 from .errors import SpeakerError
+from .pcm import SPEECH_RATE, loudness
 
 log = logging.getLogger(__name__)
 
 HW_RATE = 48000
-MIC_RATE = 16000
 FRAME_MS = 20
 HW_FRAME_BYTES = HW_RATE * FRAME_MS // 1000 * 2 * 4  # stereo, 32 bit
 F_SETPIPE_SZ = 1031
@@ -85,7 +85,7 @@ class SpeakerConverter:
         self._history = np.zeros(len(self._kernel) - 1, np.float32)
 
     def _target(self) -> float:
-        return (self.volume / 100) ** 2 * 65536  # squared: closer to perceived loudness
+        return loudness(self.volume) * 65536
 
     def convert(self, data: bytes) -> bytes:
         data = self._carry + data
@@ -108,16 +108,6 @@ class SpeakerConverter:
             gain = np.linspace(gain, self._gain, len(filtered))  # a sudden step would click
         mono = np.clip(filtered * gain, -(2**31), 2**31 - 256).astype("<i4")
         return np.repeat(mono, 2).tobytes()
-
-
-def tone(*notes: tuple[float, float], rate: int = 24000, level: float = 0.25) -> bytes:
-    """Build a signal from (frequency Hz, seconds) notes. Frequency 0 is a pause."""
-    parts = []
-    for frequency, seconds in notes:
-        index = np.arange(int(rate * seconds))
-        fade = np.minimum(1, np.minimum(index, index[::-1]) / (rate * 0.008))
-        parts.append(np.sin(2 * np.pi * frequency * index / rate) * fade * level)
-    return (np.concatenate(parts) * 32767).astype("<i2").tobytes()
 
 
 def _kill(process: asyncio.subprocess.Process) -> None:
@@ -241,7 +231,7 @@ class Speaker:
         if self._process:
             _kill(self._process)
 
-    async def play(self, pcm: bytes, rate: int = 24000) -> None:
+    async def play(self, pcm: bytes, rate: int = SPEECH_RATE) -> None:
         async def once():
             yield pcm
         await self.play_stream(once(), rate)

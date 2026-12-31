@@ -19,8 +19,8 @@ from pathlib import Path
 
 import numpy as np
 
-from .audio import MIC_RATE
 from .config import ROOT
+from .pcm import MIC_RATE
 
 THREADS = min(4, os.cpu_count() or 1)
 TINYASR_LIBRARY = ROOT / "deploy" / "tinyasr" / f"libtinyasr-{platform.machine()}.so"
