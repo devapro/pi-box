@@ -10,7 +10,6 @@ import aiohttp
 import numpy as np
 
 from .agent.hermes import HermesClient
-from .assistant import prefetch
 from .config import Config
 from .device import leds
 from .device.audio import FRAME_MS, Microphone, Speaker, find_device
@@ -18,7 +17,8 @@ from .memory import Memory
 from .music.volume import Volume
 from .pcm import MIC_RATE, SPEECH_RATE, decibels, tone
 from .speech import tts
-from .text import SentenceSplitter
+from .voice.assistant import prefetch
+from .voice.text import SentenceSplitter
 
 
 def builtin_speaker(config: Config) -> Speaker:

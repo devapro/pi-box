@@ -10,7 +10,7 @@ import pytest
 
 import fake_openai
 from pibox_voice.speech import stt, tts
-from pibox_voice.assistant import State
+from pibox_voice.voice.assistant import State
 from pibox_voice.errors import AgentUnavailable, VoiceError
 from pibox_voice.pcm import SPEECH_RATE
 

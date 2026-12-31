@@ -2,7 +2,7 @@
 import asyncio
 import contextlib
 
-from pibox_voice.assistant import TONE_NOTHING, Assistant, State, prefetch
+from pibox_voice.voice.assistant import TONE_NOTHING, Assistant, State, prefetch
 from pibox_voice.config import Config
 from pibox_voice.errors import AgentUnavailable, KeyRejected, NetworkError
 from pibox_voice.music.player import Player, Track
@@ -473,7 +473,7 @@ def test_failed_background_task_is_logged(caplog):
         await world.until(lambda: not world.box._background)
     run()
     # Without our own handler asyncio reports it too, but only when the garbage collector finds the task.
-    assert "lost before" in caplog.text and "pibox_voice.assistant" in {record.name for record in caplog.records}
+    assert "lost before" in caplog.text and "pibox_voice.voice.assistant" in {record.name for record in caplog.records}
 
 
 @scenario

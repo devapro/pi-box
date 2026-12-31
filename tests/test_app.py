@@ -7,7 +7,7 @@ from types import SimpleNamespace
 import pytest
 
 from pibox_voice import app
-from pibox_voice.assistant import State
+from pibox_voice.voice.assistant import State
 from pibox_voice.config import Config
 
 

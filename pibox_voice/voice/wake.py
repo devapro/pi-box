@@ -6,8 +6,8 @@ import logging
 from pathlib import Path
 from typing import Protocol
 
-from .config import Config, ConfigError
-from .pcm import MIC_RATE
+from ..config import Config, ConfigError
+from ..pcm import MIC_RATE
 
 log = logging.getLogger(__name__)
 

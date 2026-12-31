@@ -7,9 +7,7 @@ import wave
 
 import aiohttp
 
-from . import wake
 from .agent import hermes
-from .assistant import ASSETS
 from .cli import record
 from .config import Config, ConfigError
 from .device import camera
@@ -20,6 +18,8 @@ from .home import Home
 from .memory import Memory
 from .pcm import MIC_RATE, decibels, resample
 from .speech import stt, tts
+from .voice import wake
+from .voice.assistant import ASSETS
 
 
 async def check_cloud(config: Config, http: aiohttp.ClientSession, report) -> None:

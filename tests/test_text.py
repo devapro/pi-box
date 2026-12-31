@@ -1,6 +1,6 @@
 import pytest
 
-from pibox_voice.text import MAX_CHARS, SentenceSplitter, clean, cut_notice
+from pibox_voice.voice.text import MAX_CHARS, SentenceSplitter, clean, cut_notice
 
 
 def split(text, size=3):

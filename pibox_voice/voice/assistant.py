@@ -10,14 +10,14 @@ from collections.abc import AsyncIterator, Coroutine
 from enum import Enum
 from typing import Protocol
 
-from .config import ROOT, Config
-from .device.leds import ERROR, LISTEN, NOT_READY, OFF, THINK, Leds, Pattern, blink
-from .errors import VoiceError
-from .music.player import Player
-from .pcm import SPEECH_RATE, tone
+from ..config import ROOT, Config
+from ..device.leds import ERROR, LISTEN, NOT_READY, OFF, THINK, Leds, Pattern, blink
+from ..errors import VoiceError
+from ..music.player import Player
+from ..pcm import SPEECH_RATE, tone
+from ..speech.stt import Transcriber
+from ..speech.tts import Synthesizer
 from .recorder import Recorder
-from .speech.stt import Transcriber
-from .speech.tts import Synthesizer
 from .text import SentenceSplitter, cut_notice
 from .wake import WakeWord
 

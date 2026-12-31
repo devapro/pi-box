@@ -9,9 +9,7 @@ from dataclasses import dataclass
 
 import aiohttp
 
-from . import wake
 from .agent.hermes import HermesClient
-from .assistant import Assistant
 from .config import Config
 from .device import button, camera, leds
 from .device.audio import Microphone, Speaker, find_device
@@ -24,6 +22,8 @@ from .music.stations import Blacklist, Favorites
 from .music.volume import Volume
 from .speech import stt, tts
 from .tools import ToolServer
+from .voice import wake
+from .voice.assistant import Assistant
 
 log = logging.getLogger("pibox")
 

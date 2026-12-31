@@ -1,5 +1,5 @@
 from pibox_voice.config import Config
-from pibox_voice.recorder import Recorder
+from pibox_voice.voice.recorder import Recorder
 
 FRAME = bytes(640)  # 20 ms
 

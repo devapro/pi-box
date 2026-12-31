@@ -3,8 +3,8 @@ from __future__ import annotations
 
 from collections.abc import Callable
 
-from .config import Config
-from .pcm import MIC_RATE
+from ..config import Config
+from ..pcm import MIC_RATE
 
 BYTES_PER_MS = MIC_RATE * 2 // 1000  # mono s16
 STEP = 10 * BYTES_PER_MS
