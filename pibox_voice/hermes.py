@@ -8,7 +8,7 @@ from collections.abc import AsyncIterator
 
 import aiohttp
 
-from .config import Config
+from .config import Config, openrouter_model
 from .errors import CONNECTION_ERRORS, AgentUnavailable, VoiceError, openai_error
 
 log = logging.getLogger(__name__)
@@ -35,6 +35,12 @@ HOME_INSTRUCTIONS = (
     " Умным домом управляй только инструментами home_devices, home_state и home_control, id устройств не произноси. "
     "О сделанном говори одной короткой фразой и только по результату инструмента."
 )
+
+
+def cloud_model(config: Config) -> tuple[str, str]:
+    """Provider and model that Hermes thinks with."""
+    router = config.llm_provider == "openrouter"
+    return config.llm_provider, openrouter_model(config.llm_model) if router else config.llm_model
 
 
 class HermesClient:

@@ -317,6 +317,12 @@ class FallbackSynthesizer:
         await self._backup.close()
 
 
+def cloud_model(config: Config) -> tuple[str, str] | None:
+    """Provider and model (Yandex has voices instead), unless speech is made on the board."""
+    models = {"openai": config.tts_model, "openrouter": config.openrouter_tts_model, "yandex": config.yandex_tts_voice}
+    return None if config.tts_engine == "piper" else (config.tts_engine, models[config.tts_engine])
+
+
 def create(config: Config, http: aiohttp.ClientSession) -> Synthesizer:
     if config.tts_engine == "piper":
         if not config.piper_installed:

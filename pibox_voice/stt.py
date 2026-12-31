@@ -169,6 +169,18 @@ def create(config: Config, http: aiohttp.ClientSession) -> Transcriber:
     return primary
 
 
+def cloud_model(config: Config) -> tuple[str, str] | None:
+    """Provider and model, unless speech is recognized on the board."""
+    return None if config.stt_provider in LOCAL_STT else (config.stt_provider, config.speech_to_text()[2])
+
+
+def local_engine(config: Config) -> str | None:
+    """The engine used on the board: the main one or an installed backup of the cloud."""
+    if config.stt_provider in LOCAL_STT:
+        return config.stt_provider
+    return config.stt_fallback if fallback_ready(config) else None
+
+
 def fallback_ready(config: Config) -> bool:
     engine = config.stt_fallback
     return (config.stt_provider not in LOCAL_STT and engine in LOCAL_STT and bool(config.local_languages(engine))
