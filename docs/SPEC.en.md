@@ -73,10 +73,16 @@ Two systemd services: `pibox-hermes` (the gateway with the API server) and `pibo
 | THINKING / SPEAKING | button | request and sound cancelled, IDLE |
 | SPEAKING | end of the answer | LISTENING without the wake word for `FOLLOWUP_SECONDS`, then IDLE |
 | any | error | a short phrase or signal, IDLE |
+| IDLE | a timer, an alarm or a reminder is due | ALERTING: a tone and a phrase, repeated |
+| ALERTING | button or the last repeat | the next alert or IDLE, the music goes on |
+| ALERTING, pause between repeats | wake word | the alert is dismissed, LISTENING |
+| IDLE | a task for the agent is due | THINKING without recording and signals, SPEAKING, IDLE |
 
 Music plays only in IDLE. Leaving it for any reason stops the music and releases the sound card; returning resumes it: a file from the same place, a live stream anew. The button during a conversation turns off the music too. If music is on, IDLE comes right after the answer, without waiting for a follow-up.
 
 - In THINKING and SPEAKING the microphone sound is read and discarded. The buffer is cleared before LISTENING so that the assistant does not hear its own tail.
+- Alerts queue, urgent ones (timer, alarm) first. During a conversation an urgent one waits for the end of the answer, but at most 20 s, then interrupts; while the assistant is thinking, a short tone sounds at once. The others wait for IDLE. An urgent one repeats for up to 5 minutes, a reminder is said twice, with pauses of 5 s.
+- The tone of an alert needs no network and comes first, the volume is at least 50. If speech synthesis gives no sound for 8 s, the phrase is skipped and the next repeat tries again. Alerts and tasks change neither the user's last phrase, which confirms risky actions, nor the user's session.
 - The LEDs show the most important thing that is happening, from top to bottom:
 
   | What is happening | LEDs |
@@ -84,6 +90,7 @@ Music plays only in IDLE. Leaving it for any reason stops the music and releases
   | the camera takes a picture | both are on |
   | recording | "listening" is on |
   | THINKING | "preparing the answer" is on |
+  | ALERTING | only "listening" blinks, twice a second |
   | a lasting fault; the error phrase and 5 s after it | blink in turn, swapping every 0.25 s |
   | IDLE, Hermes is not responding (starting, restarting, failed) | blink together twice a second |
   | anything else | off |
@@ -118,7 +125,7 @@ Music plays only in IDLE. Leaving it for any reason stops the music and releases
 
 ## 5. Components
 
-**Code.** `pibox_voice/`: `device` – sound, button, LEDs, camera, Bluetooth; `speech` – recognition and synthesis; `agent` – the Hermes client; `music` – player, catalogs, stations, volume; `home.py` – the smart home; `status.py` – the state of the assistant for the outputs; `voice` – the conversation; `tools` – the tools for Hermes. `app.py` puts the parts together, the commands are in `cli.py` and `doctor.py`. `tests/test_architecture.py` checks what may import what; `voice` and `tools` do not know about each other. `config.py` needs only the standard library: the system Python reads it before the dependencies are installed.
+**Code.** `pibox_voice/`: `device` – sound, button, LEDs, camera, Bluetooth; `speech` – recognition and synthesis; `agent` – the Hermes client; `music` – player, catalogs, stations, volume; `home.py` – the smart home; `reminders.py` – when timers and reminders are due; `status.py` – the state of the assistant for the outputs; `voice` – the conversation; `tools` – the tools for Hermes. `app.py` puts the parts together, the commands are in `cli.py` and `doctor.py`. `tests/test_architecture.py` checks what may import what; `voice` and `tools` do not know about each other. `config.py` needs only the standard library: the system Python reads it before the dependencies are installed.
 
 **Showing the state.** `Assistant` reports every change of `Status` (`status.py`) to all the `watchers` it was given. The LEDs are the first one: `Indicator` in `device/leds.py`. To add a display, write an object in `device` that is called with a `Status`, and add it to `watchers` in `app.py`; if it has to be closed, add it to `Service` and to the list of things to close in `serve()` too. The call comes in the event loop and must return at once: slow drawing belongs in a task of its own. It must not call `Assistant` back. A failure of a watcher is logged and does not disturb the conversation. `question` and `answer` are the words of the user and of the assistant, they are never logged.
 
@@ -145,6 +152,8 @@ Music plays only in IDLE. Leaving it for any reason stops the music and releases
 **Bluetooth.** `device/bluetooth.py` talks to BlueZ over D-Bus. A number refers to the last list read out; `pibox` remembers the addresses. Pairing is without a PIN or with `0000`, requests from other devices are rejected; only devices with an audio profile are connected. `Speaker` can change the output in the middle of a stream; if `aplay` on Bluetooth ends with an error, the amplifier plays the rest, and that speaker is not chosen automatically until it reconnects. Speakers that come and go by themselves are noticed through the BlueALSA channel list every 3 seconds. Volume is controlled only on our side, the BlueALSA volume is left alone. A headset microphone is not used: its quality is telephone grade, and the wake word would need a permanent voice channel.
 
 **Camera.** `device/camera.py` runs `rpicam-still` for every picture and takes the JPEG from stdout, so `pibox` writes nothing to the card. 1024 pixels wide, 1536 for small text. A separate agent for the camera is not needed: it would add at least two calls to the model, and with the way Hermes is run now its answer would arrive after the end of the conversation. A model without image support gets only the path to the file.
+
+**Timers and reminders.** `reminders.py` keeps up to 30 entries (at most 5 of them tasks for the agent) in `memory.json` and reports when one is due; `Assistant.announce()` says it, `Assistant.perform()` carries out a task. Countdowns run on the monotonic clock, so setting the time does not move them. The board has no battery-backed clock: entries by the time of day wait for `/run/systemd/timesync/synchronized`, and without a network the clock is trusted 10 minutes after power-on. Until then a new entry by the time of day is refused, a countdown is accepted. Repeating entries are stored as time and weekdays and computed in the system time zone; a time skipped by DST moves forward. After power-on, what is up to an hour late sounds at once; later than that, a one-off entry waits for the end of the next conversation, repeating ones and tasks are skipped.
 
 **Smart home.** `home.py` is a client of the [Tuya API](https://github.com/tuya/tuya-openclaw-skills); the tools `home_devices`, `home_state` and `home_control` exist only when `TUYA_API_KEY` is filled in. An action is translated into property codes using the device model with its limits and scale. Commands are sent 0.5 s apart, and the state is read again after each: a reply from Tuya only means "accepted". The device list is kept for a minute. The API is a trial, so all exchange with Tuya is in one file. With a real key **[verify]**.
 

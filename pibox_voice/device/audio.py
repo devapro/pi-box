@@ -231,14 +231,17 @@ class Speaker:
         if self._process:
             _kill(self._process)
 
-    async def play(self, pcm: bytes, rate: int = SPEECH_RATE) -> None:
+    async def play(self, pcm: bytes, rate: int = SPEECH_RATE, floor: int = 0) -> None:
         async def once():
             yield pcm
-        await self.play_stream(once(), rate)
+        await self.play_stream(once(), rate, floor=floor)
 
     async def play_stream(self, chunks: AsyncIterator[bytes], rate: int,
-                          on_start: Callable[[], None] | None = None) -> None:
-        """Play until `chunks` ends and the last sample is heard. Gaps are filled with silence."""
+                          on_start: Callable[[], None] | None = None, floor: int = 0) -> None:
+        """Play until `chunks` ends and the last sample is heard. Gaps are filled with silence.
+
+        `floor` is the lowest volume for a sound that must be noticed.
+        """
         first = await anext(chunks, None)
         if first is None:
             return
@@ -246,14 +249,14 @@ class Speaker:
             if on_start:
                 on_start()
             source = _Source(first, chunks)
-            converter = SpeakerConverter(rate, self.volume)
+            converter = SpeakerConverter(rate, max(self.volume, floor))
             try:
-                while not await self._play(source, converter, rate):
+                while not await self._play(source, converter, rate, floor):
                     pass
             finally:
                 await source.close()
 
-    async def _play(self, source: _Source, converter: SpeakerConverter, rate: int) -> bool:
+    async def _play(self, source: _Source, converter: SpeakerConverter, rate: int, floor: int) -> bool:
         """Play on the current output. False: go on with the rest on another one."""
         device, self._moving = self._device, False
         wireless = device != self._builtin
@@ -290,7 +293,7 @@ class Speaker:
                 if source.next.result() is None:
                     break
                 while part := source.rest(step):
-                    converter.volume = self.volume
+                    converter.volume = max(self.volume, floor)
                     await write(converter.convert(part))
                     source.advance(step)
             await write(silence * self.TAIL_FRAMES)
