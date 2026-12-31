@@ -1,7 +1,13 @@
+import asyncio
+import os
+import time
+from pathlib import Path
+
 import numpy as np
 import pytest
 
-from pibox_voice.audio import HW_FRAME_BYTES, MicConverter, SpeakerConverter, find_device
+from pibox_voice.audio import HW_FRAME_BYTES, Microphone, MicConverter, Speaker, SpeakerConverter, find_device
+from pibox_voice.errors import SpeakerError
 
 
 def sine(frequency, rate, seconds=1.0, level=0.5):
@@ -63,3 +69,78 @@ def test_volume():
 
 def test_device_override():
     assert find_device("plughw:1") == "plughw:1"
+
+
+@pytest.fixture
+def folder(tmp_path, monkeypatch):
+    monkeypatch.setenv("PIBOX_FAKE_AUDIO", str(tmp_path))
+    monkeypatch.setenv("PATH", f"{Path(__file__).parent / 'bin'}:{os.environ['PATH']}")
+    return tmp_path
+
+
+async def until(condition, timeout=10):
+    deadline = time.monotonic() + timeout
+    while not condition():
+        assert time.monotonic() < deadline, "timeout"
+        await asyncio.sleep(0.01)
+
+
+def listen(scenario):
+    """Run scenario(frames, faults) next to a microphone that fills both lists."""
+    async def run():
+        frames, faults = [], []
+        task = asyncio.create_task(Microphone("fake", "left", 0, faults.append).run(frames.append))
+        try:
+            await scenario(frames, faults)
+        finally:
+            task.cancel()
+            await asyncio.wait([task], timeout=5)
+        assert task.cancelled()
+        return faults
+    return asyncio.run(asyncio.wait_for(run(), 25))
+
+
+def test_microphone_survives_many_xrun_messages(folder):
+    (folder / "noisy").touch()
+
+    async def scenario(frames, faults):
+        await until(lambda: len(frames) > 10)
+    assert listen(scenario) == []
+
+
+def test_microphone_restarts_when_frames_stop(folder):
+    async def scenario(frames, faults):
+        await until(lambda: frames)
+        (folder / "mic-stalled").touch()
+        await until(lambda: faults == [True])
+        (folder / "mic-stalled").unlink()
+        await until(lambda: faults == [True, False])
+        (folder / "mic-gone").touch()
+        await until(lambda: len(faults) == 3)
+        await asyncio.sleep(2.5)  # the next attempt fails too, but it is the same fault
+        assert faults == [True, False, True]
+        (folder / "mic-gone").unlink()
+        await until(lambda: len(faults) == 4)
+    assert listen(scenario) == [True, False, True, False]
+
+
+def test_speaker_survives_many_xrun_messages(folder):
+    (folder / "noisy").touch()
+    asyncio.run(asyncio.wait_for(Speaker("fake", 100).play(bytes(4800)), 10))
+
+
+def test_speaker_failure_is_reported_but_stop_is_not_one(folder, monkeypatch):
+    async def run():
+        speaker = Speaker("fake", 100)
+        playing = asyncio.create_task(speaker.play(bytes(48000 * 5)))
+        await until(lambda: list(folder.glob("played-*")))
+        speaker.stop()
+        await asyncio.wait_for(playing, 1)
+        (folder / "amp-broken").touch()
+        with pytest.raises(SpeakerError, match="No such device"):
+            await speaker.play(bytes(48000))
+        monkeypatch.setenv("PATH", "/nonexistent")
+        with pytest.raises(SpeakerError, match="cannot start"):
+            await speaker.play(bytes(48000))
+        assert not speaker.busy
+    asyncio.run(asyncio.wait_for(run(), 20))
