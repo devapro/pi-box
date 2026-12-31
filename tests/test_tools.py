@@ -44,6 +44,8 @@ class Web:
 
     def __init__(self, folder: Path) -> None:
         self.folder, self.listeners, self.searches, self.drop = folder, 0, [], False
+        self.ready = asyncio.Event()  # /live answers only when it is set
+        self.ready.set()
         self.mp3 = folder / "tone.mp3"
         subprocess.run(["ffmpeg", "-loglevel", "error", "-i", write_wav(folder / "tone.wav", 3), "-b:a", "64k",
                         self.mp3], check=True)
@@ -76,6 +78,7 @@ class Web:
 
     async def live(self, request):
         self.listeners += 1
+        await self.ready.wait()
         response = web.StreamResponse(headers={"Content-Type": "audio/mpeg", "icy-name": "Тест FM"})
         await response.prepare(request)
         data = self.mp3.read_bytes()
@@ -294,9 +297,11 @@ async def test_queue_control(bench):
 
 @scenario
 async def test_stop_wins_over_a_request_that_is_still_loading(bench):
+    bench.web.ready.clear()
     request = asyncio.create_task(bench.call("play", error=True, sources=[bench.url + "/live"]))
     await bench.until(lambda: bench.web.listeners)
     bench.player.stop()
+    bench.web.ready.set()
     assert "остановил" in await request and not bench.player.track
 
 
