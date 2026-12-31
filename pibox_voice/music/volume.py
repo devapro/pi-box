@@ -1,9 +1,9 @@
 """The two volumes that can be changed by voice, remembered across restarts."""
 from __future__ import annotations
 
-from .device.audio import Speaker
-from .errors import ToolError
-from .memory import Memory
+from ..device.audio import Speaker
+from ..errors import ToolError
+from ..memory import Memory
 from .player import Player
 
 QUIETEST = 10  # below that the assistant could not be heard to turn it up again

@@ -17,12 +17,12 @@ from .device.audio import Microphone, Speaker, find_device
 from .device.bluetooth import Bluetooth
 from .hermes import HermesClient
 from .home import Home
-from .media import Library
 from .memory import Memory
-from .player import Player
-from .stations import Blacklist, Favorites
+from .music.media import Library
+from .music.player import Player
+from .music.stations import Blacklist, Favorites
+from .music.volume import Volume
 from .tools import ToolServer
-from .volume import Volume
 
 log = logging.getLogger("pibox")
 

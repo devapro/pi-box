@@ -16,9 +16,9 @@ from .device import leds
 from .device.audio import FRAME_MS, Microphone, Speaker, find_device
 from .hermes import HermesClient
 from .memory import Memory
+from .music.volume import Volume
 from .pcm import MIC_RATE, SPEECH_RATE, decibels, tone
 from .text import SentenceSplitter
-from .volume import Volume
 
 
 def builtin_speaker(config: Config) -> Speaker:

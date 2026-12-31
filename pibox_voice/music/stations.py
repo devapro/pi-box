@@ -3,8 +3,8 @@ from __future__ import annotations
 
 import re
 
-from .errors import ToolError
-from .memory import Memory
+from ..errors import ToolError
+from ..memory import Memory
 from .player import is_url
 
 MAX_STATIONS = 50

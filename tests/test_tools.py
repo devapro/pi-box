@@ -18,12 +18,12 @@ from pibox_voice.device.audio import Speaker
 from pibox_voice.device.bluetooth import Bluetooth
 from pibox_voice.device.camera import Camera
 from pibox_voice.errors import ToolError
-from pibox_voice.media import Library, safe_name, seconds
+from pibox_voice.music.media import Library, safe_name, seconds
 from pibox_voice.memory import Memory
-from pibox_voice.player import Player, Track, probe
-from pibox_voice.stations import MAX_STATIONS, Blacklist, Favorites
+from pibox_voice.music.player import Player, Track, probe
+from pibox_voice.music.stations import MAX_STATIONS, Blacklist, Favorites
 from pibox_voice.tools import TOOLS, ToolServer
-from pibox_voice.volume import Volume
+from pibox_voice.music.volume import Volume
 
 pytestmark = pytest.mark.skipif(not shutil.which("ffmpeg"), reason="needs ffmpeg")
 HERE = Path(__file__).parent

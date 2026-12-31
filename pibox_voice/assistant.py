@@ -13,8 +13,8 @@ from typing import Protocol
 from .config import ROOT, Config
 from .device.leds import ERROR, LISTEN, NOT_READY, OFF, THINK, Leds, Pattern, blink
 from .errors import VoiceError
+from .music.player import Player
 from .pcm import SPEECH_RATE, tone
-from .player import Player
 from .recorder import Recorder
 from .stt import Transcriber
 from .text import SentenceSplitter, cut_notice

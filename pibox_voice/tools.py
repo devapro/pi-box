@@ -21,10 +21,10 @@ from .device.bluetooth import Bluetooth
 from .device.camera import Camera
 from .errors import ToolError
 from .home import MAX_DEVICES, Home
-from .media import MAX_TRACKS, Library
-from .player import Player, Track, is_url, probe
-from .stations import Blacklist, Favorites
-from .volume import Volume
+from .music.media import MAX_TRACKS, Library
+from .music.player import Player, Track, is_url, probe
+from .music.stations import Blacklist, Favorites
+from .music.volume import Volume
 
 log = logging.getLogger(__name__)
 

@@ -5,7 +5,7 @@ import contextlib
 from pibox_voice.assistant import TONE_NOTHING, Assistant, State, prefetch
 from pibox_voice.config import Config
 from pibox_voice.errors import AgentUnavailable, KeyRejected, NetworkError
-from pibox_voice.player import Player, Track
+from pibox_voice.music.player import Player, Track
 
 FRAME = bytes(640)
 

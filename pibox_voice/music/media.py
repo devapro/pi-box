@@ -10,7 +10,7 @@ from urllib.parse import quote, unquote, urlsplit
 
 import aiohttp
 
-from .errors import ToolError
+from ..errors import ToolError
 from .player import Track, is_url, probe
 
 log = logging.getLogger(__name__)
