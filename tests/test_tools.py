@@ -44,7 +44,7 @@ class Web:
 
     def __init__(self, folder: Path) -> None:
         self.folder, self.listeners, self.searches, self.drop = folder, 0, [], False
-        self.ready = asyncio.Event()  # /live answers only when it is set
+        self.down, self.ready = False, asyncio.Event()  # files answer 503; /live answers only when ready
         self.ready.set()
         self.mp3 = folder / "tone.mp3"
         subprocess.run(["ffmpeg", "-loglevel", "error", "-i", write_wav(folder / "tone.wav", 3), "-b:a", "64k",
@@ -64,6 +64,8 @@ class Web:
         return app
 
     async def file(self, request):
+        if self.down:
+            raise web.HTTPServiceUnavailable
         return web.FileResponse(self.mp3)
 
     async def playlist(self, request):
@@ -189,6 +191,79 @@ async def test_files_play_one_after_another_and_the_queue_ends(bench):
     bench.player.play([tracks[0], Track(str(bench.folder / "missing.wav"), "x", 1.0), tracks[1]])
     await bench.until(lambda: not bench.player.track)
     assert bench.heard() == [pytest.approx(0.5, abs=0.05)] * 2
+
+
+def web_and_local(bench, seconds=3.0) -> list[Track]:
+    return [Track(bench.url + "/tone.mp3", "web", seconds),
+            Track(str(write_wav(bench.folder / "local.wav", 0.5)), "local", 0.5)]
+
+
+@scenario
+async def test_a_track_goes_on_after_an_outage(bench):
+    bench.player.play(web_and_local(bench))
+    await bench.until(lambda: bench.player.position > 1.5)
+    bench.player.hold()
+    bench.web.down, position = True, bench.player.position
+    bench.player.release()
+    await asyncio.sleep(0.7)
+    assert bench.player.index == 0 and bench.player.position == position
+    bench.web.down = False
+    await bench.until(lambda: not bench.player.track)
+    first, second, local = bench.heard()
+    assert first + second == pytest.approx(3, abs=0.5) and local == pytest.approx(0.5, abs=0.05)
+
+
+@scenario
+async def test_a_long_outage_pauses_the_queue(bench):
+    bench.player.RETRIES = 2
+    bench.web.down = True
+    tracks = web_and_local(bench)
+    bench.player.play(tracks)
+    await bench.until(lambda: bench.player.paused)
+    assert bench.player.tracks == tracks and bench.player.index == 0 and not bench.heard()
+    bench.web.down = False
+    bench.player.resume()
+    await bench.until(lambda: not bench.player.track)
+    assert bench.heard() == [pytest.approx(3, abs=0.2), pytest.approx(0.5, abs=0.05)]
+
+
+@scenario
+async def test_a_missing_file_on_the_network_is_skipped(bench):
+    missing = [Track(bench.url + path, path, 3.0) for path in ("/nothing.mp3", "/page.html")]
+    bench.player.play([*missing, web_and_local(bench)[1]])
+    await bench.until(lambda: not bench.player.track, 5)
+    assert bench.heard() == [pytest.approx(0.5, abs=0.05)]
+
+
+@scenario
+async def test_a_lost_connection_is_not_the_end_of_the_track(bench):
+    """Real ffmpeg needs 11 s to give up in the middle of a file; it exits with 0 then."""
+    fake = bench.folder / "bin" / "ffmpeg"
+    fake.parent.mkdir()
+    fake.write_text(f"""#!/bin/sh
+echo "$*" >> {bench.folder}/calls
+head -c 192000 /dev/zero
+echo "Input/output error" >&2
+""")
+    fake.chmod(0o755)
+    os.environ["PATH"] = f"{fake.parent}:{os.environ['PATH']}"  # restored by scenario()
+    bench.player.play(web_and_local(bench, 60.0))
+    await bench.until(lambda: len((bench.folder / "calls").read_text().splitlines()) == 2
+                      if (bench.folder / "calls").exists() else False)
+    assert bench.player.index == 0
+    assert "-ss 2.0" in (bench.folder / "calls").read_text().splitlines()[1]
+
+
+@scenario
+async def test_a_broken_output_pauses_the_queue(bench):
+    (bench.folder / "amp-broken").touch()
+    tracks = web_and_local(bench)[::-1]
+    bench.player.play(tracks)
+    await bench.until(lambda: bench.player.paused)
+    assert bench.player.tracks == tracks and bench.player.index == 0
+    (bench.folder / "amp-broken").unlink()
+    bench.player.resume()
+    await bench.until(lambda: not bench.player.track)
 
 
 @scenario
