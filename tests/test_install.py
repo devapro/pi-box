@@ -1,14 +1,17 @@
 """The shell side: deploy/common.sh reads .env like the daemon, and what is written twice agrees with config.py."""
 import re
 import subprocess
+from dataclasses import fields
 
 import pytest
 
-from pibox_voice.config import LOCAL_STT, ROOT, Config
+from pibox_voice.config import LOCAL_STT, ROOT, Config, parse_env
 from pibox_voice.speech.local_stt import FILES
 
 INSTALL = (ROOT / "install.sh").read_text()
 CONFIGURE_HERMES = (ROOT / "deploy" / "configure-hermes.sh").read_text()
+# Addresses for tests and proxies, and a key that install.sh generates.
+UNDOCUMENTED = {"OPENAI_BASE_URL", "OPENROUTER_BASE_URL", "YANDEX_TTS_URL", "HERMES_URL", "HERMES_API_KEY"}
 
 
 @pytest.fixture
@@ -87,3 +90,9 @@ def test_values_written_twice_agree():
     state = re.search(r"^StateDirectory=(.+)", unit, re.M)[1]
     assert Config.memory_file.startswith(f"/var/lib/{state}/")
     assert Config.music_dir == "~/pibox-workspace/music" and "ReadWritePaths=@WORKSPACE@/music\n" in unit
+
+
+def test_every_setting_is_in_the_example_file():
+    documented = parse_env((ROOT / ".env.example").read_text(encoding="utf-8")).keys()
+    settings = {item.metadata["env"] for item in fields(Config) if "env" in item.metadata}
+    assert settings - documented == UNDOCUMENTED
