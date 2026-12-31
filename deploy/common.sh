@@ -17,29 +17,33 @@ step() { printf '\n%s==> %s%s\n' "$BOLD" "$1" "$RESET"; }
 info() { printf '  %s\n' "$1"; }
 die() { printf '\n%sОшибка:%s %s\n' "$RED" "$RESET" "$1" >&2; exit 1; }
 
-# One value from .env, read by the same parser the daemon uses.
+# env_get NAME [DEFAULT]: one value from .env as the daemon sees it: choices in lower case, defaults from config.py.
+# DEFAULT is only for settings that config.py does not have.
 env_get() {
     PYTHONPATH="$ROOT" PYTHONDONTWRITEBYTECODE=1 python3 -c '
 import pathlib, sys
-from pibox_voice.config import parse_env
+from pibox_voice.config import parse_env, shell_value
 values = parse_env(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
-print(values.get(sys.argv[2]) or sys.argv[3], end="")' "$ROOT/.env" "$1" "${2:-}"
+print(shell_value(values, *sys.argv[2:]), end="")' "$ROOT/.env" "$@"
 }
+
+# The same for a choice that config.py does not have, so that True or LightPanda work as well.
+env_choice() { env_get "$@" | tr '[:upper:]' '[:lower:]'; }
 
 load_settings() {
     OPENAI_API_KEY="$(env_get OPENAI_API_KEY)"
-    OPENAI_BASE_URL="$(env_get OPENAI_BASE_URL https://api.openai.com/v1)"
+    OPENAI_BASE_URL="$(env_get OPENAI_BASE_URL)"
     OPENROUTER_API_KEY="$(env_get OPENROUTER_API_KEY)"
-    OPENROUTER_BASE_URL="$(env_get OPENROUTER_BASE_URL https://openrouter.ai/api/v1)"
-    LLM_PROVIDER="$(env_get LLM_PROVIDER openai | tr '[:upper:]' '[:lower:]')"
-    LLM_MODEL="$(env_get LLM_MODEL gpt-6-luna)"
+    OPENROUTER_BASE_URL="$(env_get OPENROUTER_BASE_URL)"
+    LLM_PROVIDER="$(env_get LLM_PROVIDER)"
+    LLM_MODEL="$(env_get LLM_MODEL)"
     # OpenRouter names models vendor/model; a bare name is an OpenAI one.
     if [ "$LLM_PROVIDER" = openrouter ]; then
         case "$LLM_MODEL" in */*) ;; *) LLM_MODEL="openai/$LLM_MODEL" ;; esac
     fi
-    LLM_REASONING="$(env_get LLM_REASONING low)"
-    BROWSER_ENGINE="$(env_get BROWSER_ENGINE lightpanda)"
-    SEARCH_PROVIDER="$(env_get SEARCH_PROVIDER)"
+    LLM_REASONING="$(env_choice LLM_REASONING low)"
+    BROWSER_ENGINE="$(env_choice BROWSER_ENGINE lightpanda)"
+    SEARCH_PROVIDER="$(env_choice SEARCH_PROVIDER)"
     SEARCH_API_KEY="$(env_get SEARCH_API_KEY)"
     export OPENAI_API_KEY OPENAI_BASE_URL OPENROUTER_API_KEY OPENROUTER_BASE_URL LLM_PROVIDER LLM_MODEL \
         LLM_REASONING BROWSER_ENGINE SEARCH_PROVIDER SEARCH_API_KEY
@@ -67,7 +71,7 @@ configure_hermes() {
     "$ROOT/deploy/configure-hermes.sh"
 }
 
-dashboard_on_network() { [ "$(env_get DASHBOARD_ACCESS ssh | tr '[:upper:]' '[:lower:]')" = network ]; }
+dashboard_on_network() { [ "$(env_get DASHBOARD_ACCESS)" = network ]; }
 
 # The web interface is prebuilt (deploy/build-dashboard.sh): building it takes over 1 GB of RAM.
 # Unpacks it once and prints the folder.

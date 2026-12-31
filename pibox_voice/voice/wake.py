@@ -13,6 +13,8 @@ log = logging.getLogger(__name__)
 
 
 class WakeWord(Protocol):
+    phrase: str  # what to say, for the log and the doctor
+
     def feed(self, frame: bytes) -> bool: ...
     def reset(self) -> None: ...
 
@@ -88,5 +90,7 @@ class VoskWake:
 def create(config: Config) -> WakeWord:
     if config.wake_engine == "vosk":
         return VoskWake(config.path(config.wake_model or "models/vosk-model-small-ru-0.22"), config.wake_word)
-    manifest = config.path(config.wake_model) if config.wake_model else None
-    return MicroWake(manifest, config.wake_threshold)
+    if config.wake_engine == "micro":
+        manifest = config.path(config.wake_model) if config.wake_model else None
+        return MicroWake(manifest, config.wake_threshold)
+    raise ConfigError(f"Неизвестный WAKE_ENGINE={config.wake_engine}")

@@ -11,7 +11,7 @@ from typing import Protocol
 
 import aiohttp
 
-from ..config import LOCAL_STT, ROOT, Config
+from ..config import LOCAL_STT, ROOT, Config, ConfigError
 from ..errors import CONNECTION_ERRORS, NetworkError, VoiceError, openai_error
 from ..pcm import MIC_RATE
 from . import local_stt
@@ -163,6 +163,8 @@ def create(config: Config, http: aiohttp.ClientSession) -> Transcriber:
         if not local_stt.installed(engine, config.local_stt_folder(engine)):
             raise VoiceError(f"распознавание {engine} не установлено. Запустите ./install.sh")
         return LocalTranscriber(config, engine, keep=True)
+    if engine not in ("openai", "openrouter"):
+        raise ConfigError(f"Неизвестный STT_PROVIDER={engine}")
     primary = CloudTranscriber(config, http)
     if fallback_ready(config):
         return FallbackTranscriber(primary, LocalTranscriber(config, config.stt_fallback, keep=False))

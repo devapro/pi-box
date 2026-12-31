@@ -46,6 +46,7 @@ def choice(*allowed: str):
         if value.lower() not in allowed:
             raise ValueError("допустимо: " + ", ".join(allowed))
         return value.lower()
+    check.allowed = allowed  # the tests create every engine named here
     return check
 
 
@@ -139,7 +140,7 @@ class Config:
     error_light_seconds: float = 5.0  # the LEDs show an error this long after its phrase
     waiting_tone_seconds: float = 4.0
     tail_seconds: float = 0.15
-    # Also written in deploy/: configure-hermes.sh, pibox.service and install.sh.
+    # Also written in deploy/configure-hermes.sh, deploy/pibox.service and install.sh; tests/test_install.py compares.
     tools_port: int = 8650
     memory_file: str = "/var/lib/pibox/memory.json"
     music_dir: str = "~/pibox-workspace/music"
@@ -209,6 +210,21 @@ class Config:
     @property
     def piper_installed(self) -> bool:
         return self.path(self.piper_model).is_file()
+
+
+def shell_value(values: dict[str, str], env: str, default: str = "") -> str:
+    """A text setting for the shell scripts, with the same default and letter case as in Config.
+
+    `default` is for settings that only the scripts know. A bad value is returned as it is: check() reports it.
+    """
+    value = (values.get(env) or "").strip()
+    for item in fields(Config):
+        if item.metadata.get("env") == env:
+            try:
+                return str(item.metadata["check"](value) if value else item.default)
+            except ValueError:
+                break
+    return value or default
 
 
 def load(env_file: Path | None = None, environ: dict[str, str] | None = None) -> Config:
