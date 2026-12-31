@@ -12,6 +12,7 @@ import sys
 import time
 import uuid
 import wave
+from collections.abc import Awaitable, Callable
 
 import aiohttp
 import numpy as np
@@ -61,28 +62,34 @@ async def run(config: Config) -> int:
         stop = asyncio.Event()
         for number in (signal.SIGTERM, signal.SIGINT):
             asyncio.get_running_loop().add_signal_handler(number, stop.set)
-        microphone = asyncio.create_task(
-            Microphone(device, config.mic_channel, config.mic_gain_db).run(assistant.on_frame))
-        watching = asyncio.create_task(assistant.watch_agent())
-        following = asyncio.create_task(bluetooth.watch())
+        lasting = [
+            asyncio.create_task(Microphone(device, config.mic_channel, config.mic_gain_db).run(assistant.on_frame),
+                                name="microphone"),
+            asyncio.create_task(assistant.watch_agent(), name="Hermes watch"),
+            asyncio.create_task(bluetooth.watch(), name="bluetooth watch")]
         stopping = asyncio.create_task(stop.wait())
         log.info("ready: device %s, wake word %r, recognition %s, speech engine %s", device, detector.phrase,
                  config.stt_provider, config.tts_engine)
-        await asyncio.wait([microphone, stopping], return_when=asyncio.FIRST_COMPLETED)
-        watching.cancel()
-        following.cancel()
-        loading.cancel()
-        await tools.close()
-        await assistant.close()
-        await transcriber.close()
-        await bluetooth.close()
-        lamps.close()
-        if microphone.done():
-            microphone.result()  # raises: systemd restarts the service
-        microphone.cancel()
-        with contextlib.suppress(asyncio.CancelledError):
-            await microphone
-    return 0
+        await asyncio.wait([*lasting, stopping], return_when=asyncio.FIRST_COMPLETED)
+        dead = [task for task in lasting if task.done()]
+        for task in dead:  # systemd restarts the service
+            log.error("%s ended unexpectedly", task.get_name(),
+                      exc_info=None if task.cancelled() else task.exception())
+        for task in (stopping, loading, *lasting):
+            task.cancel()
+        for close in (tools.close, assistant.close, transcriber.close, bluetooth.close, lamps.close):
+            await close_safely(close)
+        await asyncio.gather(*lasting, return_exceptions=True)
+    return 1 if dead else 0
+
+
+async def close_safely(close: Callable[[], Awaitable[None] | None]) -> None:
+    """One failure must not leave the rest open."""
+    try:
+        if (closing := close()) is not None:
+            await closing
+    except Exception:
+        log.exception("%s failed", close.__qualname__)
 
 
 def builtin_speaker(config: Config) -> Speaker:
@@ -180,6 +187,10 @@ async def test_leds(config: Config) -> int:
             print(f"Горит «{title}», GPIO{gpio}")
             lamps.show(name)
             await asyncio.sleep(3)
+    for title, pattern in (("Hermes ещё не готов", leds.NOT_READY), ("ошибка", leds.ERROR)):
+        print(f"Мигание «{title}»")
+        with contextlib.suppress(TimeoutError):
+            await asyncio.wait_for(leds.blink(lamps, pattern), 3)
     lamps.close()
     print("Не загорелся: переверните светодиод и проверьте резистор и землю.")
     return 0
@@ -187,10 +198,6 @@ async def test_leds(config: Config) -> int:
 
 async def check_cloud(config: Config, http: aiohttp.ClientSession, report) -> None:
     """Keys and models of every provider in use. Free, except for one word spoken by Yandex."""
-    for title, pattern in (("Hermes ещё не готов", leds.NOT_READY), ("ошибка", leds.ERROR)):
-        print(f"Мигание «{title}»")
-        with contextlib.suppress(TimeoutError):
-            await asyncio.wait_for(leds.blink(lamps, pattern), 3)
     openai, openrouter = [], []
     if config.stt_provider not in LOCAL_STT:
         (openrouter if config.stt_provider == "openrouter" else openai).append(config.speech_to_text()[2])
