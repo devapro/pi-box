@@ -46,6 +46,7 @@ def choice(*allowed: str):
         if value.lower() not in allowed:
             raise ValueError("допустимо: " + ", ".join(allowed))
         return value.lower()
+    check.allowed = allowed  # the tests create every engine named here
     return check
 
 

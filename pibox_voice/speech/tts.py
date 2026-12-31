@@ -14,7 +14,7 @@ from typing import Protocol
 
 import aiohttp
 
-from ..config import Config
+from ..config import Config, ConfigError
 from ..errors import CONNECTION_ERRORS, NetworkError, VoiceError, openai_error, yandex_error
 from ..pcm import SPEECH_RATE, halve, resample
 
@@ -315,5 +315,7 @@ def create(config: Config, http: aiohttp.ClientSession) -> Synthesizer:
             raise VoiceError(f"нет голоса Piper: {config.path(config.piper_model)}")
         return PiperSynthesizer(config)
     engines = {"openai": RealtimeSynthesizer, "openrouter": OpenRouterSynthesizer, "yandex": YandexSynthesizer}
+    if config.tts_engine not in engines:
+        raise ConfigError(f"Неизвестный TTS_ENGINE={config.tts_engine}")
     primary = engines[config.tts_engine](config, http)
     return FallbackSynthesizer(primary, PiperSynthesizer(config)) if config.piper_installed else primary
