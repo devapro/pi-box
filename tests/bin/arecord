@@ -1,5 +1,8 @@
 #!/usr/bin/env python3
-"""Fake microphone: silence in real time, or tests' mic.raw (48 kHz stereo S32) when it appears."""
+"""Fake microphone: silence in real time, or tests' mic.raw (48 kHz stereo S32) when it appears.
+
+It hangs while the file mic-stalled exists and exits while mic-gone does.
+With the file noisy it complains about xruns more than a pipe can hold."""
 import os
 import sys
 import time
@@ -8,8 +11,14 @@ from pathlib import Path
 FRAME = 960 * 8
 folder = Path(os.environ["PIBOX_FAKE_AUDIO"])
 queued, clock = b"", time.monotonic()
+if (folder / "noisy").exists():
+    sys.stderr.write("overrun!!!\n" * 30000)
 try:
     while True:
+        while (folder / "mic-stalled").exists():
+            time.sleep(0.05)
+        if (folder / "mic-gone").exists():
+            sys.exit("arecord: main:831: audio open error: No such device")
         source = folder / "mic.raw"
         if source.exists():
             queued += source.read_bytes()

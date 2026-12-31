@@ -26,6 +26,10 @@ class AgentUnavailable(VoiceError):
     phrase = "agent_down"
 
 
+class SpeakerError(VoiceError):
+    """The built-in amplifier does not play. The phrase will hardly be heard either, but the log has the reason."""
+
+
 class ToolError(Exception):
     """A tool could not do its work. The agent gets the message as is and explains it to the user."""
 

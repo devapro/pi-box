@@ -16,6 +16,8 @@ from pathlib import Path
 
 import numpy as np
 
+from .errors import SpeakerError
+
 log = logging.getLogger(__name__)
 
 HW_RATE = 48000
@@ -124,11 +126,39 @@ def _kill(process: asyncio.subprocess.Process) -> None:
             process.kill()
 
 
-class Microphone:
-    """Runs arecord forever and passes 20 ms frames of 16 kHz mono s16 to a callback."""
+async def last_line(stream: asyncio.StreamReader) -> str:
+    """Keep reading, or a program that logs for days would fill the pipe and stall."""
+    last = b""
+    while data := await stream.read(4096):
+        last = (last + data)[-300:]
+    return last.decode(errors="replace").strip()
 
-    def __init__(self, device: str, channel: str, gain_db: float) -> None:
+
+async def reap(process: asyncio.subprocess.Process) -> None:
+    """wait() returns only after the pipes are closed, and a full one is not being read any more."""
+    while await process.stdout.read(65536):
+        pass
+    await process.wait()
+
+
+class Microphone:
+    """Runs arecord forever and passes 20 ms frames of 16 kHz mono s16 to a callback.
+
+    `on_fault` gets True when the frames stop and False when they flow again, each once per fault.
+    """
+
+    STALL_SECONDS = 2.0  # a frame is due every 20 ms, but the first one takes a while on a busy board
+
+    def __init__(self, device: str, channel: str, gain_db: float,
+                 on_fault: Callable[[bool], None] | None = None) -> None:
         self._device, self._channel, self._gain_db = device, channel, gain_db
+        self._on_fault, self._faulty = on_fault, False
+
+    def _report(self, faulty: bool) -> None:
+        if faulty != self._faulty:
+            self._faulty = faulty
+            if self._on_fault:
+                self._on_fault(faulty)
 
     async def run(self, on_frame: Callable[[bytes], None]) -> None:
         loop, delay = asyncio.get_running_loop(), 1.0
@@ -147,14 +177,23 @@ class Microphone:
             "arecord", "-q", "-D", self._device, "-t", "raw", "-f", "S32_LE", "-c", "2", "-r", str(HW_RATE),
             "--period-time=20000", "--buffer-time=500000",
             stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
+        errors = asyncio.create_task(last_line(process.stderr))
         try:
             while True:
-                on_frame(converter.convert(await process.stdout.readexactly(HW_FRAME_BYTES)))
+                async with asyncio.timeout(self.STALL_SECONDS):
+                    data = await process.stdout.readexactly(HW_FRAME_BYTES)
+                self._report(False)
+                on_frame(converter.convert(data))
         except asyncio.IncompleteReadError:
-            return (await process.stderr.read()).decode(errors="replace").strip() or "end of stream"
+            reason = "end of stream"
+        except TimeoutError:
+            reason = "no sound data"
         finally:
             _kill(process)
-            await process.wait()
+            if not asyncio.current_task().cancelling():
+                self._report(True)  # before the wait: a process stuck in the driver may take long to die
+            await asyncio.shield(reap(process))
+        return await errors or reason
 
 
 class Speaker:
@@ -162,6 +201,7 @@ class Speaker:
 
     The sound goes to the built-in amplifier or to a Bluetooth speaker. The output may change in the
     middle of a stream, and if the Bluetooth one fails, the rest is played by the amplifier.
+    If the amplifier fails, there is nothing left to play on: SpeakerError.
     """
 
     LEAD_FRAMES = 3  # the driver enables the amplifier 5 ms after the stream starts
@@ -179,6 +219,11 @@ class Speaker:
     @property
     def busy(self) -> bool:
         return self._lock.locked()
+
+    @property
+    def output(self) -> str:
+        """The ALSA device in use now, empty for the built-in amplifier."""
+        return "" if self._device == self._builtin else self._device
 
     def route(self, device: str | None) -> None:
         """Send the sound to another ALSA device, None is the built-in amplifier. Works during playback."""
@@ -223,10 +268,14 @@ class Speaker:
         device, self._moving = self._device, False
         wireless = device != self._builtin
         silence = bytes(HW_FRAME_BYTES)
-        process = self._process = await asyncio.create_subprocess_exec(
-            "aplay", "-q", "-D", device, "-t", "raw", "-f", "S32_LE", "-c", "2", "-r", str(HW_RATE),
-            "--period-time=20000", "--buffer-time=200000",
-            stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.PIPE)
+        try:
+            process = self._process = await asyncio.create_subprocess_exec(
+                "aplay", "-q", "-D", device, "-t", "raw", "-f", "S32_LE", "-c", "2", "-r", str(HW_RATE),
+                "--period-time=20000", "--buffer-time=200000",
+                stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.PIPE)
+        except OSError as exc:
+            raise SpeakerError(f"cannot start aplay: {exc}") from None
+        errors = asyncio.create_task(last_line(process.stderr))
         if self._device != device:  # route() was called while aplay was starting
             self._moving = True
             _kill(process)
@@ -258,7 +307,7 @@ class Speaker:
             process.stdin.close()
             await process.wait()
         except (BrokenPipeError, ConnectionResetError):
-            await process.wait()  # aplay died; the reason is logged below
+            await process.wait()  # aplay died; the reason is handled below
         finally:
             _kill(process)
             await asyncio.shield(process.wait())
@@ -266,12 +315,13 @@ class Speaker:
         if self._moving:
             return False
         if process.returncode not in (0, -9):  # -9 is our own stop()
-            error = (await process.stderr.read()).decode(errors="replace").strip()
-            log.error("aplay failed: %s", error or process.returncode)
-            if wireless:
-                if self._device == device:
-                    self._device = self._builtin
-                return False
+            error = f"aplay failed: {await errors or process.returncode}"
+            if not wireless:
+                raise SpeakerError(error)
+            log.error("%s", error)
+            if self._device == device:
+                self._device = self._builtin
+            return False
         elif wireless and process.returncode == 0:
             await asyncio.sleep(self.WIRELESS_TAIL_SECONDS)
         return True

@@ -2,6 +2,7 @@
 
 The sound card accepts one program at a time, so a conversation takes it over: hold() silences
 the music at once, release() continues it. Live streams reconnect, files go on where they stopped.
+When the network or the sound output is gone for long, the queue is paused, not lost.
 """
 from __future__ import annotations
 
@@ -9,12 +10,14 @@ import asyncio
 import contextlib
 import json
 import logging
+import re
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
 
 import numpy as np
 
-from .errors import ToolError
+from .audio import last_line, reap
+from .errors import SpeakerError, ToolError
 
 log = logging.getLogger(__name__)
 
@@ -23,6 +26,8 @@ CHUNK_BYTES = RATE // 10 * 2  # 100 ms of mono s16
 # A remote playlist must not make ffmpeg open local files.
 REMOTE = ["-protocol_whitelist", "http,https,httpproxy,tcp,tls,crypto", "-rw_timeout", "15000000"]
 LOCAL = ["-protocol_whitelist", "file"]
+# What ffmpeg says when a file is not there or is not sound: unlike an outage, waiting will not help.
+BROKEN = re.compile("Server returned 40|Invalid data found")
 
 
 @dataclass(frozen=True)
@@ -71,7 +76,7 @@ async def probe(source: str, timeout: float = 20) -> tuple[float | None, dict[st
 
 
 class Player:
-    RETRIES = 6  # in a row, for a live stream that does not come back
+    RETRIES = 6  # in a row, for a source on the network that does not come back
 
     def __init__(self, speaker, volume: int) -> None:
         self._speaker = speaker
@@ -82,6 +87,7 @@ class Player:
         self.paused = False
         self.stops = 0  # lets a slow request notice that the user has said "stop" meanwhile
         self._held = False
+        self._error = ""  # why ffmpeg has not reached the end of the track
         self._task: asyncio.Task | None = None
 
     @property
@@ -161,43 +167,56 @@ class Player:
             log.info("playing %d of %d", self.index + 1, len(self.tracks))
             begin = self.position
             # Closed here, not by the garbage collector: ffmpeg must not outlive the task.
-            async with contextlib.aclosing(self._decode(track)) as chunks:
-                await self._speaker.play_stream(chunks, RATE)
-            if track.live:
-                failures = 0 if self.position - begin > 30 else failures + 1
-                if failures >= self.RETRIES:
-                    log.error("the stream is gone")
-                    return
-                await asyncio.sleep(min(2 ** failures, 15) - 1)
-            else:
-                self.index, self.position = self.index + 1, 0.0
+            try:
+                async with contextlib.aclosing(self._decode(track)) as chunks:
+                    await self._speaker.play_stream(chunks, RATE)
+            except SpeakerError as exc:
+                return self._give_up(str(exc))
+            if self._over(track, begin):
+                self.index, self.position, failures = self.index + 1, 0.0, 0
+                continue
+            failures = 0 if self.position - begin > 30 else failures + 1
+            if failures >= self.RETRIES:
+                return self._give_up("the source does not come back")
+            await asyncio.sleep(min(2 ** failures, 15) - 1)
+
+    def _over(self, track: Track, begin: float) -> bool:
+        """The track has been played or never will be. False: try to go on from the same position."""
+        if track.live:
+            return False
+        if not self._error or not is_url(track.source):  # a broken local file stays broken
+            return True
+        return self.position == begin and bool(BROKEN.search(self._error))
+
+    def _give_up(self, reason: str) -> None:
+        """Keep the queue and the position for resume(). Without the task _finished() will not clear them."""
+        log.error("the music is paused: %s", reason)
+        self.paused, self._task = True, None
 
     async def _decode(self, track: Track) -> AsyncIterator[bytes]:
         seek = [] if track.live or self.position < 1 else ["-ss", f"{self.position:.1f}"]
         reconnect = ["-reconnect", "1", "-reconnect_streamed", "1", "-reconnect_delay_max", "10"]
+        begin, self._error = self.position, ""
         process = await asyncio.create_subprocess_exec(
             "ffmpeg", "-nostdin", "-loglevel", "error", *(reconnect if is_url(track.source) else []), *seek,
             *ffmpeg_input(track.source), "-map", "0:a:0", "-ac", "1", "-ar", str(RATE), "-f", "s16le", "pipe:1",
             stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
-        errors = asyncio.create_task(self._last_line(process.stderr))
+        errors = asyncio.create_task(last_line(process.stderr))
         try:
             while data := await self._chunk(process.stdout):
                 yield self._scale(data)
                 self.position += len(data) / 2 / RATE
-            if await process.wait():
-                log.warning("ffmpeg: %s", await errors or process.returncode)
+            code, detail = await process.wait(), await errors
+            # After a lost connection ffmpeg may report success, but the track is far from its end.
+            cut = detail and self.position > begin and self.position < (track.seconds or 0) - 5
+            if code or cut:
+                self._error = detail or str(code)
+                log.warning("ffmpeg: %s", self._error)
         finally:
             if process.returncode is None:
                 process.kill()
-            await asyncio.shield(self._reap(process))
+            await asyncio.shield(reap(process))
             errors.cancel()
-
-    @staticmethod
-    async def _reap(process: asyncio.subprocess.Process) -> None:
-        """wait() returns only after the pipes are closed, and a full one is not being read any more."""
-        while await process.stdout.read(65536):
-            pass
-        await process.wait()
 
     @staticmethod
     async def _chunk(stream: asyncio.StreamReader) -> bytes:
@@ -205,14 +224,6 @@ class Player:
             return await stream.readexactly(CHUNK_BYTES)
         except asyncio.IncompleteReadError as exc:
             return exc.partial
-
-    @staticmethod
-    async def _last_line(stream: asyncio.StreamReader) -> str:
-        """Keep reading, or a stream that logs for days would fill the pipe and stall."""
-        last = b""
-        while data := await stream.read(4096):
-            last = (last + data)[-300:]
-        return last.decode(errors="replace").strip()
 
     def _scale(self, pcm: bytes) -> bytes:
         gain = (self.volume / 100) ** 2  # squared: closer to perceived loudness

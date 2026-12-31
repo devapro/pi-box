@@ -10,6 +10,7 @@ import numpy as np
 import pytest
 from dbus_fast import Message, MessageType, Variant
 from dbus_fast.aio import MessageBus
+from dbus_fast.errors import AuthError
 
 from pibox_voice.audio import Speaker
 from pibox_voice.bluetooth import Bluetooth
@@ -224,8 +225,7 @@ async def test_the_last_speaker_returns_after_a_restart_and_a_lost_one_is_left(b
     bench.radio.lose("AA:00:00:00:00:02")
     after = Bluetooth(bench.speaker, Memory(bench.folder / "memory.json"))
     watching = asyncio.create_task(after.watch())
-    await bench.until(lambda: after._output == "AA:00:00:00:00:02")
-    assert bench.wireless
+    await bench.until(lambda: bench.speaker.output == "bluealsa:DEV=AA:00:00:00:00:02,PROFILE=a2dp")
     bench.radio.lose("AA:00:00:00:00:02")
     await bench.until(lambda: not bench.wireless)
     bench.radio.outputs.append("AA:00:00:00:00:02")  # it was switched on again and came back by itself
@@ -236,6 +236,41 @@ async def test_the_last_speaker_returns_after_a_restart_and_a_lost_one_is_left(b
     assert not bench.wireless and after._memory.get("bluetooth") is None
     watching.cancel()
     await after.close()
+
+
+@scenario
+async def test_a_failed_speaker_is_reported_and_not_tried_again_until_it_returns(bench):
+    blue, radio, first = bench.blue, bench.radio, "AA:00:00:00:00:02"
+    await blue.devices(search=True)
+    await blue.connect(1)
+    watching = asyncio.create_task(blue.watch())
+    assert blue.output == "bluetooth"
+    (bench.folder / "link-lost").touch()
+    await bench.speaker.play(sound(0.3))
+    assert blue.output == "встроенный динамик"
+    await asyncio.sleep(0.3)  # several checks: BlueALSA still lists the speaker
+    assert not bench.wireless
+    radio.lose(first)
+    await asyncio.sleep(0.3)
+    radio.outputs.append(first)
+    await bench.until(lambda: blue.output == "bluetooth")
+    watching.cancel()
+
+
+@scenario
+async def test_watching_survives_unexpected_errors(bench):
+    outputs = bench.blue.outputs
+
+    async def broken():
+        raise AuthError("the bus is restarting")
+    bench.blue.outputs = broken
+    watching = asyncio.create_task(bench.blue.watch())
+    await asyncio.sleep(0.2)
+    bench.blue.outputs = outputs
+    bench.radio.outputs.append("AA:00:00:00:00:02")
+    await bench.until(lambda: bench.wireless)
+    assert not watching.done()
+    watching.cancel()
 
 
 def sound(seconds):

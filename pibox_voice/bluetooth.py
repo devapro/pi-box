@@ -71,6 +71,10 @@ class Agent(ServiceInterface):
         self._check(device)
 
 
+def alsa_device(address: str) -> str:
+    return f"bluealsa:DEV={address},PROFILE=a2dp"
+
+
 def is_audio(device: dict) -> bool:
     return (AUDIO_SINK in device.get("UUIDs", []) or device.get("Icon", "").startswith("audio-")
             or device.get("Class", 0) >> 8 & 0x1F == 4)
@@ -86,7 +90,9 @@ class Bluetooth:
         self._agent = Agent()
         self._opening, self._lock = asyncio.Lock(), asyncio.Lock()
         self._numbers: list[str] = []  # addresses in the order they were last read out
-        self._output = ""  # the address that BlueALSA can play to now
+        # Speakers that have had the sound and are still connected. One that has just failed is among them,
+        # so watch() does not try it forever.
+        self._tried: set[str] = set()
 
     # --- D-Bus ---
 
@@ -203,7 +209,7 @@ class Bluetooth:
         if address not in devices:
             raise ToolError("устройство больше не видно: включите на нём режим сопряжения и повторите поиск")
         device = devices[address]
-        path, previous = device["path"], self._output
+        path, previous = device["path"], self._tried - {address}
         try:
             if not device.get("Paired"):
                 self._agent.expected = path
@@ -228,9 +234,9 @@ class Bluetooth:
                             f"({exc.type.rsplit('.', 1)[-1]}: {exc.text})") from None
         while address not in await self.outputs():  # the sound channel opens a moment later
             await asyncio.sleep(0.5)
-        if previous and previous != address and previous in devices:
+        for other in previous & devices.keys():
             with contextlib.suppress(DBusError, ToolError):
-                await self._call(devices[previous]["path"], DEVICE, "Disconnect")
+                await self._call(devices[other]["path"], DEVICE, "Disconnect")
         self._switch(address)
         return device["Alias"]
 
@@ -245,7 +251,7 @@ class Bluetooth:
             device = devices.get(address)
             if not device:
                 raise ToolError("такого устройства уже нет" if number else "ничего не подключено")
-            if address == self._output:
+            if self._speaker.output == alsa_device(address):
                 self._switch("")  # before the link breaks, so that nothing is lost
             if address == self._memory.get(LAST):
                 self._memory.set(LAST, None)
@@ -257,16 +263,17 @@ class Bluetooth:
             except DBusError as exc:
                 raise ToolError(f"не удалось отключить: {exc.text}") from None
             with contextlib.suppress(TimeoutError, ToolError):
-                async with asyncio.timeout(5):  # otherwise watch() would switch back to it
+                async with asyncio.timeout(5):  # once it is gone, it may come back by itself
                     while address in await self.outputs():
                         await asyncio.sleep(0.2)
+                    self._tried.discard(address)
         return {"forgotten" if forget else "disconnected": device["Alias"], "output": self.output}
 
     # --- the sound output ---
 
     @property
     def output(self) -> str:
-        return "bluetooth" if self._output else "встроенный динамик"
+        return "bluetooth" if self._speaker.output else "встроенный динамик"
 
     async def outputs(self) -> list[str]:
         """Addresses of the speakers BlueALSA can play to."""
@@ -278,8 +285,15 @@ class Bluetooth:
         return [match[1].replace("_", ":") for match in matches if match]
 
     def _switch(self, address: str) -> None:
-        self._output = address
-        self._speaker.route(f"bluealsa:DEV={address},PROFILE=a2dp" if address else None)
+        if address:
+            self._tried.add(address)
+        self._speaker.route(alsa_device(address) if address else None)
+
+    def _follow(self, outputs: list[str]) -> None:
+        """Stay on the current speaker while it is there, otherwise move to one that has just appeared."""
+        self._tried.intersection_update(outputs)
+        if self._speaker.output not in map(alsa_device, outputs):
+            self._switch(next((address for address in outputs if address not in self._tried), ""))
 
     async def watch(self) -> None:
         """Follow speakers that come and go by themselves. Runs until cancelled."""
@@ -290,15 +304,14 @@ class Bluetooth:
                 try:
                     if not self._lock.locked():
                         outputs = await self.outputs()
-                        # Only a change moves the sound: a speaker that has just failed must not be tried forever.
-                        if not self._lock.locked() and self._output not in [*outputs, *([] if outputs else [""])]:
-                            self._switch(outputs[0] if outputs else "")
+                        if not self._lock.locked():
+                            self._follow(outputs)
                     problem = ""
-                except ToolError as exc:
-                    if self._output:
-                        self._switch("")
-                    if str(exc) != problem:
-                        problem = str(exc)
+                except Exception as exc:  # a D-Bus restart fails in many ways, and nobody restarts this task
+                    self._follow([])
+                    detail = str(exc) if isinstance(exc, ToolError) else repr(exc)
+                    if detail != problem:
+                        problem = detail
                         log.warning("bluetooth: %s", problem)
                 await asyncio.sleep(self.WATCH_SECONDS)
         finally:
@@ -308,7 +321,7 @@ class Bluetooth:
         for delay in self.RETRIES:
             await asyncio.sleep(delay)
             address = self._memory.get(LAST)
-            if not address or self._output:
+            if not address or self._tried:
                 return
             async with self._lock:
                 try:
@@ -316,7 +329,7 @@ class Bluetooth:
                     if address not in devices:
                         return
                     await self._call(devices[address]["path"], DEVICE, "Connect")
-                except (DBusError, ToolError) as exc:
+                except Exception as exc:  # as in watch()
                     log.info("the last bluetooth speaker is not available: %s", exc)
 
     async def close(self) -> None:

@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Fake speaker: consumes stdin at the pace of 48 kHz stereo S32 and logs what was "heard".
 
-A Bluetooth device fails while the file link-lost exists."""
+A Bluetooth device fails while the file link-lost exists, the built-in one while amp-broken does.
+With the file noisy it complains about xruns more than a pipe can hold."""
 import os
 import sys
 import time
@@ -12,9 +13,11 @@ folder = Path(os.environ["PIBOX_FAKE_AUDIO"])
 wireless = sys.argv[sys.argv.index("-D") + 1].startswith("bluealsa:")
 path = folder / f"played-{time.monotonic_ns()}{'-bt' if wireless else ''}.raw"
 clock = time.monotonic() - 0.2  # the 200 ms hardware buffer
+if (folder / "noisy").exists():
+    sys.stderr.write("underrun!!!\n" * 30000)
 with path.open("wb", buffering=0) as output:
     while data := sys.stdin.buffer.read(960 * 8):
-        if wireless and (folder / "link-lost").exists():
+        if (folder / ("link-lost" if wireless else "amp-broken")).exists():
             sys.exit("aplay: pcm_write:2146: write error: No such device")
         output.write(data)
         clock = max(clock + 0.02, time.monotonic() - 0.2)
