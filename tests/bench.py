@@ -16,7 +16,7 @@ from pibox_voice.speech import stt, tts
 from pibox_voice.assistant import Assistant, State
 from pibox_voice.device.audio import Microphone, Speaker
 from pibox_voice.config import Config
-from pibox_voice.hermes import HermesClient
+from pibox_voice.agent.hermes import HermesClient
 from pibox_voice.device.leds import Leds
 from pibox_voice.music.player import Player
 

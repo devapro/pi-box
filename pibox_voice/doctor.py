@@ -7,7 +7,8 @@ import wave
 
 import aiohttp
 
-from . import hermes, wake
+from . import wake
+from .agent import hermes
 from .assistant import ASSETS
 from .cli import record
 from .config import Config, ConfigError

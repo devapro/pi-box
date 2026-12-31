@@ -10,12 +10,12 @@ from dataclasses import dataclass
 import aiohttp
 
 from . import wake
+from .agent.hermes import HermesClient
 from .assistant import Assistant
 from .config import Config
 from .device import button, camera, leds
 from .device.audio import Microphone, Speaker, find_device
 from .device.bluetooth import Bluetooth
-from .hermes import HermesClient
 from .home import Home
 from .memory import Memory
 from .music.media import Library

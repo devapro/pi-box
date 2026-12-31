@@ -1,6 +1,6 @@
 import pytest
 
-from pibox_voice.hermes import HermesClient
+from pibox_voice.agent.hermes import HermesClient
 
 
 @pytest.mark.parametrize("detail, phrase", [

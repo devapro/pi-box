@@ -8,8 +8,8 @@ from collections.abc import AsyncIterator
 
 import aiohttp
 
-from .config import Config, openrouter_model
-from .errors import CONNECTION_ERRORS, AgentUnavailable, VoiceError, openai_error
+from ..config import Config, openrouter_model
+from ..errors import CONNECTION_ERRORS, AgentUnavailable, VoiceError, openai_error
 
 log = logging.getLogger(__name__)
 
