@@ -73,10 +73,16 @@ Two systemd services: `pibox-hermes` (the gateway with the API server) and `pibo
 | THINKING / SPEAKING | button | request and sound cancelled, IDLE |
 | SPEAKING | end of the answer | LISTENING without the wake word for `FOLLOWUP_SECONDS`, then IDLE |
 | any | error | a short phrase or signal, IDLE |
+| IDLE | a timer, an alarm or a reminder is due | ALERTING: a tone and a phrase, repeated |
+| ALERTING | button or the last repeat | the next alert or IDLE, the music goes on |
+| ALERTING, pause between repeats | wake word | the alert is dismissed, LISTENING |
+| IDLE | a task for the agent is due | THINKING without recording and signals, SPEAKING, IDLE |
 
 Music plays only in IDLE. Leaving it for any reason stops the music and releases the sound card; returning resumes it: a file from the same place, a live stream anew. The button during a conversation turns off the music too. If music is on, IDLE comes right after the answer, without waiting for a follow-up.
 
 - In THINKING and SPEAKING the microphone sound is read and discarded. The buffer is cleared before LISTENING so that the assistant does not hear its own tail.
+- Alerts queue, urgent ones (timer, alarm) first. During a conversation an urgent one waits for the end of the answer, but at most 20 s, then interrupts; while the assistant is thinking, a short tone sounds at once. The others wait for IDLE. An urgent one repeats for up to 5 minutes, a reminder is said twice, with pauses of 5 s.
+- The tone of an alert needs no network and comes first, the volume is at least 50. If speech synthesis gives no sound for 8 s, the phrase is skipped and the next repeat tries again. Alerts and tasks change neither the user's last phrase, which confirms risky actions, nor the user's session.
 - The LEDs show the most important thing that is happening, from top to bottom:
 
   | What is happening | LEDs |
@@ -84,6 +90,7 @@ Music plays only in IDLE. Leaving it for any reason stops the music and releases
   | the camera takes a picture | both are on |
   | recording | "listening" is on |
   | THINKING | "preparing the answer" is on |
+  | ALERTING | only "listening" blinks, twice a second |
   | a lasting fault; the error phrase and 5 s after it | blink in turn, swapping every 0.25 s |
   | IDLE, Hermes is not responding (starting, restarting, failed) | blink together twice a second |
   | anything else | off |

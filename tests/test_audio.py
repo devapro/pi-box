@@ -134,6 +134,22 @@ def test_speaker_survives_many_xrun_messages(folder):
     asyncio.run(asyncio.wait_for(Speaker("fake", 100).play(bytes(4800)), 10))
 
 
+def test_floor_is_the_lowest_volume(folder):
+    pcm = (sine(1000, 24000) * 32767).astype("<i2").tobytes()
+
+    def loudest(volume, floor):
+        for file in folder.glob("played-*"):
+            file.unlink()
+        speaker = Speaker("fake", volume)
+        asyncio.run(asyncio.wait_for(speaker.play(pcm, floor=floor), 10))
+        assert speaker.volume == volume
+        played, = folder.glob("played-*")
+        return abs(np.frombuffer(played.read_bytes(), "<i4") / 2**31).max()
+    assert loudest(10, 50) == pytest.approx(0.125, rel=0.05)
+    assert loudest(100, 50) == pytest.approx(0.5, rel=0.05)
+    assert loudest(10, 0) == pytest.approx(0.005, rel=0.05)
+
+
 def test_speaker_failure_is_reported_but_stop_is_not_one(folder, monkeypatch):
     async def run():
         speaker = Speaker("fake", 100)

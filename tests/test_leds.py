@@ -6,7 +6,7 @@ import types
 
 import pytest
 
-from pibox_voice.device.leds import ERROR, LISTEN, THINK, Indicator, Leds, blink
+from pibox_voice.device.leds import ALERT, ERROR, LISTEN, THINK, Indicator, Leds, blink, pattern_for
 from pibox_voice.status import State, Status
 
 
@@ -93,6 +93,12 @@ def test_error_pattern_lights_them_in_turn(lines, monkeypatch):
 def test_indicator_shows_the_most_important(lines, status, lit):
     Indicator(Leds(23, 24))(status)
     assert (lines[23], lines[24]) == lit
+
+
+def test_alert_has_a_pattern_of_its_own():
+    alerting = Status(State.ALERTING, error=True, fault=True, agent_ready=False)
+    assert pattern_for(alerting) == ALERT == ((LISTEN,), ())
+    assert pattern_for(Status(State.ALERTING, camera=True)) == ((LISTEN, THINK),)
 
 
 @pytest.mark.parametrize("status", [Status(agent_ready=False), Status(error=True), Status(fault=True)])

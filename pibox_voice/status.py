@@ -11,6 +11,7 @@ class State(Enum):
     LISTENING = "listening"
     THINKING = "thinking"
     SPEAKING = "speaking"
+    ALERTING = "alerting"  # a timer, an alarm or a reminder, with the pauses between its repeats
 
 
 @dataclass(frozen=True)

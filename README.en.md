@@ -74,6 +74,8 @@ Both blink twice a second while Hermes is starting or not responding: the assist
 
 Blinking in turn means an error: while the phrase about it sounds and for 5 more seconds. A new question or the button ends it at once.
 
+Only the "listening" one blinks: a timer, an alarm or a reminder is sounding. The button dismisses only that.
+
 The long leg of the LED goes to the GPIO through a **220–470 Ohm resistor**, the short one goes to GND. Never connect an LED without a resistor. After installation, check them with `./pibox test-leds`.
 
 ### 5. Camera (optional)

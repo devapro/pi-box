@@ -17,6 +17,7 @@ Pattern = tuple[tuple[str, ...], ...]
 OFF: Pattern = ((),)
 NOT_READY: Pattern = ((LISTEN, THINK), ())
 ERROR: Pattern = ((LISTEN,), (THINK,))
+ALERT: Pattern = ((LISTEN,), ())
 STEP_SECONDS = 0.25  # two blinks a second
 
 
@@ -71,6 +72,8 @@ def pattern_for(status: Status) -> Pattern:
         return ((LISTEN,),)
     if status.state is State.THINKING:
         return ((THINK,),)
+    if status.state is State.ALERTING:  # above an error: with a broken speaker nothing else shows the alert
+        return ALERT
     if status.fault or status.error:
         return ERROR
     if not status.agent_ready and status.state is State.IDLE:
