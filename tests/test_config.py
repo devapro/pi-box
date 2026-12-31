@@ -39,7 +39,7 @@ def test_values_and_environment_priority(tmp_path):
 
 
 @pytest.mark.parametrize("line", ["VOLUME=loud", "VOLUME=101", "MIC_CHANNEL=up", "WAKE_THRESHOLD=2", "BUTTON_GPIO=99",
-                                  "AGENT_LANGUAGE=english", "STT_LANGUAGES=ru;en"])
+                                  "AGENT_LANGUAGE=english", "AGENT_SILENCE_SECONDS=5", "STT_LANGUAGES=ru;en"])
 def test_bad_values_name_the_setting(tmp_path, line):
     with pytest.raises(ConfigError, match=line.split("=")[0]):
         load(write(tmp_path, line), {})

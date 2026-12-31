@@ -72,6 +72,8 @@ One contact goes to GPIO17 (pin 11), the other to GND (pin 9). Any momentary but
 
 Both blink twice a second while Hermes is starting or not responding: the assistant is not ready yet. Once they go out, you can ask.
 
+Blinking in turn means an error: while the phrase about it sounds and for 5 more seconds. A new question or the button ends it at once.
+
 The long leg of the LED goes to the GPIO through a **220–470 Ohm resistor**, the short one goes to GND. Never connect an LED without a resistor. After installation, check them with `./pibox test-leds`.
 
 ### 5. Camera (optional)
@@ -192,6 +194,7 @@ All settings are in `.env`, each with an explanation (in Russian). Only the key 
 | `WAKE_ENGINE` | `micro` | `micro` or `vosk` (a Russian word without training) |
 | `WAKE_THRESHOLD` | from the model | wake word sensitivity |
 | `FOLLOWUP_SECONDS` | `6` | how long to wait for a follow-up after the answer |
+| `AGENT_SILENCE_SECONDS` | `240` | after how many seconds without signs of work a hung request to the agent is cancelled |
 | `MIC_CHANNEL`, `MIC_GAIN_DB` | `left`, `18` | which microphone to listen to, and the gain |
 | `VOLUME` | `70` | volume 0–100 |
 | `MUSIC_VOLUME` | `60` | music volume relative to `VOLUME`, 100 is the same as the voice |
@@ -326,7 +329,7 @@ In both cases:
 | `./pibox restart` | apply `.env` and restart |
 | `./pibox doctor` | check the microphone, keys, Hermes, camera, Bluetooth, smart home and memory |
 | `./pibox test-audio` | check the speaker and microphone |
-| `./pibox test-leds` | turn on the LEDs one by one |
+| `./pibox test-leds` | turn on the LEDs one by one and show both kinds of blinking |
 | `./pibox dashboard` | open the Hermes dashboard or show its network addresses |
 | `./pibox say "text"` | speak the text |
 | `./pibox ask "question"` | ask without the microphone |

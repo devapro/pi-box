@@ -16,6 +16,8 @@ class FakeHermes:
         self.start_delay = 0.0
         self.approval = False
         self.failure: str | None = None
+        self.hung = False  # the run gives keepalives and nothing else
+        self.start_answer: dict = {}  # replaces the usual answer to a new run
         self.runs: list[dict] = []
         self.stopped: list[str] = []
         self.approvals: list[dict] = []
@@ -42,6 +44,8 @@ class FakeHermes:
         self.runs.append(await request.json())
         self._stop.clear()
         await asyncio.sleep(self.start_delay)
+        if self.start_answer:
+            return web.Response(**self.start_answer)
         return web.json_response({"run_id": f"run_{len(self.runs)}", "status": "started"}, status=202)
 
     async def events(self, request):
@@ -61,6 +65,9 @@ class FakeHermes:
         if self.failure:
             await send("run.failed", error=self.failure)
             return response
+        while self.hung and not self._stop.is_set():
+            await response.write(b": keepalive\n\n")
+            await asyncio.sleep(0.05)
         for delta in self.answer:
             try:
                 await asyncio.wait_for(self._stop.wait(), self.delay)

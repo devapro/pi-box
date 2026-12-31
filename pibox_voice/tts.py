@@ -67,15 +67,20 @@ class RealtimeSynthesizer:
             raise openai_error(exc.status, exc.message) from exc
         except CONNECTION_ERRORS as exc:
             raise NetworkError(f"speech connection: {exc!r}") from exc
-        await socket.send_json({"type": "session.update", "session": {
-            "type": "realtime",
-            "output_modalities": ["audio"],
-            "instructions": INSTRUCTIONS,
-            "audio": {
-                "input": {"turn_detection": None},
-                "output": {"format": {"type": "audio/pcm", "rate": RATE}, "voice": self._config.tts_voice},
-            },
-        }})
+        except (aiohttp.ClientError, ValueError) as exc:
+            raise VoiceError(f"speech connection: {exc!r}") from exc
+        try:
+            await socket.send_json({"type": "session.update", "session": {
+                "type": "realtime",
+                "output_modalities": ["audio"],
+                "instructions": INSTRUCTIONS,
+                "audio": {
+                    "input": {"turn_detection": None},
+                    "output": {"format": {"type": "audio/pcm", "rate": RATE}, "voice": self._config.tts_voice},
+                },
+            }})
+        except CONNECTION_ERRORS as exc:
+            raise NetworkError(f"speech connection: {exc!r}") from exc
         return socket
 
     async def synthesize(self, text: str) -> AsyncIterator[bytes]:
@@ -107,6 +112,8 @@ class RealtimeSynthesizer:
                         raise openai_error(None, json.dumps(event.get("error"))[:300])
         except CONNECTION_ERRORS as exc:
             raise NetworkError(f"speech stream: {exc!r}") from exc
+        except (aiohttp.ClientError, ValueError, KeyError) as exc:
+            raise VoiceError(f"speech stream: unexpected answer: {exc!r}") from exc
         finally:
             if not finished:  # cancelled or broken: the rest of this response must not leak into the next one
                 await self.close()
@@ -155,6 +162,8 @@ class OpenRouterSynthesizer:
                     yield resample(await response.read(), rate, RATE)
         except CONNECTION_ERRORS as exc:
             raise NetworkError(f"speech: {exc!r}") from exc
+        except (aiohttp.ClientError, ValueError) as exc:
+            raise VoiceError(f"speech: unexpected answer: {exc!r}") from exc
 
 
 class YandexSynthesizer:
@@ -201,6 +210,8 @@ class YandexSynthesizer:
                         yield halve(pcm[:whole])
         except CONNECTION_ERRORS as exc:
             raise NetworkError(f"speech: {exc!r}") from exc
+        except (aiohttp.ClientError, ValueError) as exc:
+            raise VoiceError(f"speech: unexpected answer: {exc!r}") from exc
 
     @staticmethod
     def _audio(line: bytes) -> bytes:
@@ -241,10 +252,13 @@ class PiperSynthesizer:
         pass
 
     async def synthesize(self, text: str) -> AsyncIterator[bytes]:
-        source_rate = json.loads(self._model.with_suffix(".onnx.json").read_text())["audio"]["sample_rate"]
-        process = await asyncio.create_subprocess_exec(
-            sys.executable, "-m", "piper", "-m", str(self._model), "--output-raw",
-            stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
+        try:
+            source_rate = json.loads(self._model.with_suffix(".onnx.json").read_text())["audio"]["sample_rate"]
+            process = await asyncio.create_subprocess_exec(
+                sys.executable, "-m", "piper", "-m", str(self._model), "--output-raw",
+                stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
+        except (OSError, ValueError, KeyError) as exc:
+            raise VoiceError(f"piper: {exc!r}") from exc
         try:
             output, error = await process.communicate(text.replace("\n", " ").encode() + b"\n")
         finally:

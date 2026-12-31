@@ -71,6 +71,8 @@ class CloudTranscriber:
                 return (await response.json())["text"].strip()
         except CONNECTION_ERRORS as exc:
             raise NetworkError(f"transcription: {exc!r}") from exc
+        except (aiohttp.ClientError, ValueError, KeyError, TypeError, AttributeError) as exc:
+            raise VoiceError(f"transcription: unexpected answer: {exc!r}") from exc
 
 
 class LocalTranscriber:

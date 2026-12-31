@@ -113,6 +113,7 @@ class Config:
     followup_seconds: float = setting("FOLLOWUP_SECONDS", 6.0, number(float, 0, 60))
     session_idle_minutes: float = setting("SESSION_IDLE_MINUTES", 15.0, number(float, 0, 1440))
     max_answer_chars: int = setting("MAX_ANSWER_CHARS", 1500, number(int, 100, 20000))
+    agent_silence_seconds: float = setting("AGENT_SILENCE_SECONDS", 240.0, number(float, 30, 3600))
     mic_channel: str = setting("MIC_CHANNEL", "left", choice("left", "right", "mix"))
     mic_gain_db: float = setting("MIC_GAIN_DB", 18.0, number(float, -20, 60))
     volume: int = setting("VOLUME", 70, number(int, 0, 100))
@@ -134,6 +135,8 @@ class Config:
     no_speech_seconds: float = 6.0
     end_silence_seconds: float = 0.8
     max_record_seconds: float = 30.0
+    listen_margin_seconds: float = 5.0  # on top of the two limits above, when the microphone gives no sound at all
+    error_light_seconds: float = 5.0  # the LEDs show an error this long after its phrase
     waiting_tone_seconds: float = 4.0
     tail_seconds: float = 0.15
     # Also written in deploy/: configure-hermes.sh, pibox.service and install.sh.
