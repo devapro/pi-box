@@ -2,10 +2,12 @@
 import asyncio
 import contextlib
 
-from pibox_voice.voice.assistant import TONE_NOTHING, Assistant, State, prefetch
+from pibox_voice.voice.assistant import TONE_NOTHING, Assistant, prefetch
 from pibox_voice.config import Config
+from pibox_voice.device.leds import Indicator
 from pibox_voice.errors import AgentUnavailable, KeyRejected, NetworkError
 from pibox_voice.music.player import Player, Track
+from pibox_voice.status import State, Status
 
 FRAME = bytes(640)
 
@@ -119,14 +121,14 @@ class Recorder:
 class World:
     recorders = []
 
-    def __init__(self, **settings):
+    def __init__(self, *watchers, **settings):
         World.recorders = []
         self.wake, self.stt, self.agent, self.tts, self.speaker = Wake(), Stt(), Agent(), Tts(), Speaker()
         self.leds = Leds()
         config = Config(**{"tail_seconds": 0.0, "waiting_tone_seconds": 0.02, **settings})
         self.player = Player(self.speaker, 50)
-        self.box = Assistant(config, self.wake, self.stt, self.agent, self.tts, self.speaker, self.player, self.leds,
-                             Recorder)
+        self.box = Assistant(config, self.wake, self.stt, self.agent, self.tts, self.speaker, self.player,
+                             [Indicator(self.leds), *watchers], Recorder)
 
     async def until(self, condition):
         for _ in range(1000):
@@ -585,4 +587,74 @@ async def test_thinking_is_shown_despite_a_fault():
     world.box.on_fault(True)
     await asyncio.sleep(0.3)
     assert world.leds.shown[-1] == "think"
+    await world.box.close()
+
+
+@scenario
+async def test_watchers_get_every_change_once_and_in_order():
+    seen = []
+    world = World(seen.append, followup_seconds=0)
+    world.box.on_button()
+    await world.say()
+    await world.state(State.IDLE)
+    listening, recording = Status(State.LISTENING), Status(State.LISTENING, recording=True)
+    asked = {"question": "Вопрос"}
+    first, both = "Первый ответ готов.", "Первый ответ готов. Второй тоже готов."
+    assert [status for status in seen if status.state is not State.SPEAKING] == [
+        listening, recording, Status(State.THINKING), Status(State.THINKING, **asked),
+        Status(State.THINKING, **asked, answer=first), Status(State.IDLE, **asked, answer=both)]
+    assert {status.answer for status in seen if status.state is State.SPEAKING} == {first, both}
+    count = len(seen)
+    for active in (True, True, False, False):  # repeated news is no change
+        world.box.on_fault(active)
+        world.box.on_camera(active)
+    assert [(status.fault, status.camera) for status in seen[count:]] == [
+        (True, False), (True, True), (False, True), (False, False)]
+    assert seen[-1] is world.box.status
+
+
+def test_failing_watcher_disturbs_nobody(caplog):
+    def broken(status):
+        raise RuntimeError(f"cannot show {status.question}")
+
+    @scenario
+    async def run():
+        seen = []
+        world = World(broken, seen.append)
+        world.box.on_button()
+        await world.say()
+        await world.listening(2)
+        assert world.tts.spoken and world.leds.shown == [None, "listen", "think", None, "listen"]
+        assert seen[-1] == world.box.status
+        await world.box.close()
+    caplog.set_level("DEBUG")
+    run()
+    assert "broken" in caplog.text and "RuntimeError" in caplog.text
+    # The log never gets the words of the user or of the assistant.
+    assert "Вопрос" not in caplog.text and "ответ" not in caplog.text
+    assert "Вопрос" not in repr(Status(question="Вопрос", answer="Вопрос"))
+
+
+class Display:
+    """An example of one more output: it only has to be callable with a Status."""
+
+    def __init__(self):
+        self.screen = ""
+
+    def __call__(self, status):
+        self.screen = "Ошибка" if status.error else f"{status.question}\n{status.answer}"
+
+
+@scenario
+async def test_display_next_to_the_leds():
+    display = Display()
+    world = World(display)
+    world.box.on_button()
+    await world.say()
+    await world.listening(2)
+    assert display.screen == "Вопрос\nПервый ответ готов. Второй тоже готов."
+    assert world.leds.shown[-1] == "listen"
+    world.stt.error = NetworkError("x")
+    await world.say(2)
+    await world.until(lambda: display.screen == "Ошибка")
     await world.box.close()

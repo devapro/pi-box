@@ -7,8 +7,8 @@ from types import SimpleNamespace
 import pytest
 
 from pibox_voice import app
-from pibox_voice.voice.assistant import State
 from pibox_voice.config import Config
+from pibox_voice.status import State
 
 
 class Parts:
@@ -45,7 +45,7 @@ class Parts:
             assistant=part("assistant", on_frame=None, on_button=None, watch_agent=lasting("hermes")),
             microphone=SimpleNamespace(run=lasting("microphone")),
             bluetooth=part("bluetooth", watch=lasting("bluetooth")), tools=part("tools", start=start),
-            lamps=part("leds"))
+            indicator=part("leds"))
 
     def serve(self):
         return asyncio.run(asyncio.wait_for(app.serve(Config(button_gpio=-1), self.service), 5))

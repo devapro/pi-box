@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 
 PACKAGE = Path(__file__).parent.parent / "pibox_voice"
-BASE = {"config", "errors", "memory", "pcm"}
+BASE = {"config", "errors", "memory", "pcm", "status"}
 ASSEMBLY = {"__main__", "app", "cli", "doctor"}  # the only ones that see everything
 ALLOWED = {
     "device": BASE,
@@ -14,7 +14,7 @@ ALLOWED = {
     "agent": BASE,
     "home": BASE,
     "music": BASE | {"device"},
-    "voice": BASE | {"device", "music", "speech"},  # it knows the agent only as a Protocol
+    "voice": BASE | {"music", "speech"},  # it knows the agent only as a Protocol and the outputs as watchers
     "tools": BASE | {"device", "music", "home"},
 } | dict.fromkeys(BASE, BASE)
 

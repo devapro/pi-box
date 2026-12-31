@@ -38,7 +38,7 @@ class Service:
     microphone: Microphone
     bluetooth: Bluetooth
     tools: ToolServer
-    lamps: leds.Leds
+    indicator: leds.Indicator
 
 
 def build(config: Config, http: aiohttp.ClientSession) -> Service:
@@ -47,20 +47,20 @@ def build(config: Config, http: aiohttp.ClientSession) -> Service:
     memory = Memory(config.path(config.memory_file))
     speaker = Speaker(device, config.volume)
     detector = wake.create(config)
-    lamps = leds.Leds(config.led_listen_gpio, config.led_think_gpio)
+    indicator = leds.Indicator(leds.Leds(config.led_listen_gpio, config.led_think_gpio))
     player = Player(speaker, config.music_volume)
     volume = Volume(speaker, player, memory)
     bluetooth = Bluetooth(speaker, memory)
     transcriber = stt.create(config, http)
     assistant = Assistant(config, detector, transcriber, HermesClient(config, http),
-                          tts.create(config, http), speaker, player, lamps)
+                          tts.create(config, http), speaker, player, watchers=[indicator])
     home = Home(http, config.tuya_url, config.tuya_api_key, config.tuya_allow_risky,
                 lambda: assistant.heard) if config.tuya_api_key else None
     tools = ToolServer(player, Library(config.path(config.music_dir), http), Favorites(memory), Blacklist(memory),
                        volume, bluetooth, camera.Camera(config.camera_rotation), assistant.on_camera,
                        config.hermes_key, home)
     microphone = Microphone(device, config.mic_channel, config.mic_gain_db, on_fault=assistant.on_fault)
-    return Service(device, detector.phrase, transcriber, assistant, microphone, bluetooth, tools, lamps)
+    return Service(device, detector.phrase, transcriber, assistant, microphone, bluetooth, tools, indicator)
 
 
 async def run(config: Config) -> int:
@@ -94,7 +94,7 @@ async def serve(config: Config, service: Service) -> int:
     for task in (stopping, loading, *lasting):
         task.cancel()
     for close in (service.tools.close, assistant.close, service.transcriber.close, bluetooth.close,
-                  service.lamps.close):
+                  service.indicator.close):
         await close_safely(close)
     await asyncio.gather(*lasting, return_exceptions=True)
     return 1 if dead else 0

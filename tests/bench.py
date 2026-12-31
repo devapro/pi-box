@@ -13,12 +13,12 @@ import fake_hermes
 import fake_openai
 from pibox_voice.voice import wake
 from pibox_voice.speech import stt, tts
-from pibox_voice.voice.assistant import Assistant, State
+from pibox_voice.voice.assistant import Assistant
 from pibox_voice.device.audio import Microphone, Speaker
 from pibox_voice.config import Config
 from pibox_voice.agent.hermes import HermesClient
-from pibox_voice.device.leds import Leds
 from pibox_voice.music.player import Player
+from pibox_voice.status import State
 
 HERE = Path(__file__).parent
 
@@ -63,8 +63,7 @@ class Bench:
             speaker = Speaker("fake", config.volume)
             self.player = Player(speaker, 100)
             self.box = Assistant(config, wake.create(config), stt.create(config, http),
-                                 HermesClient(config, http), tts.create(config, http), speaker, self.player,
-                                 Leds(-1, -1))
+                                 HermesClient(config, http), tts.create(config, http), speaker, self.player)
             microphone = asyncio.create_task(
                 Microphone("fake", config.mic_channel, config.mic_gain_db).run(self.box.on_frame))
             try:
