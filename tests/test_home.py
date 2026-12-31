@@ -8,7 +8,7 @@ from aiohttp import web
 
 from pibox_voice.errors import ToolError
 from pibox_voice.home import NEVER, SAFE, SENSORS, Home
-from pibox_voice.tools import HOME_TOOLS, TOOLS, ToolServer
+from pibox_voice.tools.server import HOME_TOOLS, TOOLS, ToolServer
 
 KEY = "sk-EUtest"
 

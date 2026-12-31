@@ -22,7 +22,7 @@ from pibox_voice.music.media import Library, safe_name, seconds
 from pibox_voice.memory import Memory
 from pibox_voice.music.player import Player, Track, probe
 from pibox_voice.music.stations import MAX_STATIONS, Blacklist, Favorites
-from pibox_voice.tools import TOOLS, ToolServer
+from pibox_voice.tools.server import TOOLS, ToolServer
 from pibox_voice.music.volume import Volume
 
 pytestmark = pytest.mark.skipif(not shutil.which("ffmpeg"), reason="needs ffmpeg")

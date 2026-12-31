@@ -21,7 +21,7 @@ from .music.player import Player
 from .music.stations import Blacklist, Favorites
 from .music.volume import Volume
 from .speech import stt, tts
-from .tools import ToolServer
+from .tools.server import ToolServer
 from .voice import wake
 from .voice.assistant import Assistant
 
