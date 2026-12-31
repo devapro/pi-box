@@ -30,6 +30,7 @@ from pibox_voice.tools.device import DeviceTools
 from pibox_voice.tools.home import HomeTools
 from pibox_voice.tools.music import MusicTools
 from pibox_voice.tools.server import ToolServer
+from pibox_voice.tools.timers import TimerTools
 from pibox_voice.music.volume import Volume
 
 pytestmark = pytest.mark.skipif(not shutil.which("ffmpeg"), reason="needs ffmpeg")
@@ -600,7 +601,7 @@ def test_two_tools_with_one_name_fail_at_start():
         ToolServer(KEY, [Lights(), Lights()])
 
 
-@pytest.mark.parametrize("group", [MusicTools, DeviceTools, HomeTools, Lights])
+@pytest.mark.parametrize("group", [MusicTools, DeviceTools, HomeTools, TimerTools, Lights])
 def test_schemas_match_the_methods(group):
     handlers = object.__new__(group).tools()
     assert handlers and group.prompt

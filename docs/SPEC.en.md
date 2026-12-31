@@ -75,13 +75,14 @@ Two systemd services: `pibox-hermes` (the gateway with the API server) and `pibo
 | any | error | a short phrase or signal, IDLE |
 | IDLE | a timer, an alarm or a reminder is due | ALERTING: a tone and a phrase, repeated |
 | ALERTING | button or the last repeat | the next alert or IDLE, the music goes on |
-| ALERTING, pause between repeats | wake word | the alert is dismissed, LISTENING |
-| IDLE | a task for the agent is due | THINKING without recording and signals, SPEAKING, IDLE |
+| ALERTING, pause between repeats | wake word | the alert just said is dismissed, LISTENING |
+| IDLE, Hermes is ready | a task for the agent is due | THINKING without recording and signals, SPEAKING, IDLE |
 
 Music plays only in IDLE. Leaving it for any reason stops the music and releases the sound card; returning resumes it: a file from the same place, a live stream anew. The button during a conversation turns off the music too. If music is on, IDLE comes right after the answer, without waiting for a follow-up.
 
 - In THINKING and SPEAKING the microphone sound is read and discarded. The buffer is cleared before LISTENING so that the assistant does not hear its own tail.
-- Alerts queue, urgent ones (timer, alarm) first. During a conversation an urgent one waits for the end of the answer, but at most 20 s, then interrupts; while the assistant is thinking, a short tone sounds at once. The others wait for IDLE. An urgent one repeats for up to 5 minutes, a reminder is said twice, with pauses of 5 s.
+- Alerts queue, urgent ones (timer, alarm) first. During a conversation an urgent one waits for the end of the answer, but at most 20 s, then interrupts; while the assistant is thinking, a short tone sounds at once. The others wait for IDLE. An urgent one repeats for up to 5 minutes, a reminder is said twice, with pauses of 5 s. Several urgent ones take turns, each with its own 5 minutes; a pause belongs to the one just said, and that is what the button or the wake word dismisses. The others then go on, or, if a conversation has begun, wait for it by the same rules.
+- A task waits up to 10 minutes for Hermes to be ready and is then tried anyway: if Hermes still does not answer, one error is spoken.
 - The tone of an alert needs no network and comes first, the volume is at least 50. If speech synthesis gives no sound for 8 s, the phrase is skipped and the next repeat tries again. Alerts and tasks change neither the user's last phrase, which confirms risky actions, nor the user's session.
 - The LEDs show the most important thing that is happening, from top to bottom:
 
@@ -145,7 +146,7 @@ Music plays only in IDLE. Leaving it for any reason stops the music and releases
 
 **Music.** `music/player.py`: `ffmpeg` decodes in a separate process, and the sound goes through the same `Speaker` as speech. `music/media.py`: search in Radio Browser and archive.org, the `~/pibox-workspace/music` folder, downloads (up to 500 MB per file, at least 1 GB stays free on the card, the result is checked with `ffprobe`). `Library.tracks`, which everything that plays comes from, refuses a blacklisted station. `tools/server.py`: an MCP server on 127.0.0.1:8650 with the Hermes API key and the tools `radio_search`, `favorites`, `radio_blacklist`, `music_search`, `library`, `play`, `control`, `status`, `download`, `volume`, `bluetooth`, `look`. The server is stateless, so restarting `pibox` does not break the connection with Hermes. A live stream reconnects after a drop and a file from the network goes on from the same position, up to 6 attempts in a row with a growing delay; then the queue is paused, not lost. The same happens when the sound output fails. A broken local file and one missing on the network (HTTP 400–404) are skipped.
 
-**Tools.** To add a tool, an async method with `@tool(description, required, **parameters)` in a group is enough: `tools/music.py`, `tools/device.py` or `tools/home.py`. The method gives the name. A new group is a file with a subclass of `ToolGroup` (`tools/base.py`) and one line in the `groups` list in `app.py`. What the model has to know besides the schemas goes into the `prompt` of the group; it becomes a part of the instructions only if the tool server has started. `ToolError` is a refusal that the model can explain, any other exception is logged as a bug. Two tools with one name keep the service from starting.
+**Tools.** To add a tool, an async method with `@tool(description, required, **parameters)` in a group is enough: `tools/music.py`, `tools/device.py`, `tools/timers.py` or `tools/home.py`. The method gives the name. A new group is a file with a subclass of `ToolGroup` (`tools/base.py`) and one line in the `groups` list in `app.py`. What the model has to know besides the schemas goes into the `prompt` of the group; it becomes a part of the instructions only if the tool server has started. `ToolError` is a refusal that the model can explain, any other exception is logged as a bug. Two tools with one name keep the service from starting.
 
 **Volume.** `music/volume.py`: overall (`all`, not below 10) and music relative to it, applied on the fly. `memory.py` keeps them, the last speaker and the favourite and excluded stations (`music/stations.py`) in `/var/lib/pibox/memory.json`. A saved value applies until the number in `.env` changes.
 
@@ -153,7 +154,7 @@ Music plays only in IDLE. Leaving it for any reason stops the music and releases
 
 **Camera.** `device/camera.py` runs `rpicam-still` for every picture and takes the JPEG from stdout, so `pibox` writes nothing to the card. 1024 pixels wide, 1536 for small text. A separate agent for the camera is not needed: it would add at least two calls to the model, and with the way Hermes is run now its answer would arrive after the end of the conversation. A model without image support gets only the path to the file.
 
-**Timers and reminders.** `reminders.py` keeps up to 30 entries (at most 5 of them tasks for the agent) in `memory.json` and reports when one is due; `Assistant.announce()` says it, `Assistant.perform()` carries out a task. Countdowns run on the monotonic clock, so setting the time does not move them. The board has no battery-backed clock: entries by the time of day wait for `/run/systemd/timesync/synchronized`, and without a network the clock is trusted 10 minutes after power-on. Until then a new entry by the time of day is refused, a countdown is accepted. Repeating entries are stored as time and weekdays and computed in the system time zone; a time skipped by DST moves forward. After power-on, what is up to an hour late sounds at once; later than that, a one-off entry waits for the end of the next conversation, repeating ones and tasks are skipped.
+**Timers and reminders.** `reminders.py` keeps up to 30 entries (at most 5 of them tasks for the agent) in `memory.json` and reports when one is due; `Assistant.announce()` says it, `Assistant.perform()` carries out a task. Countdowns run on the monotonic clock, so setting the time does not move them. The board has no battery-backed clock: entries by the time of day wait for `/run/systemd/timesync/synchronized`, and without a network the clock is trusted 10 minutes after power-on. Until then a new entry by the time of day is refused, a countdown is accepted. Repeating entries are stored as time and weekdays and computed in the system time zone; a time skipped by DST moves forward. After power-on, what is up to an hour late sounds at once; later than that, a one-off entry waits for the end of the next conversation, repeating ones and tasks are skipped. The tools `timer_set` and `timers` are in `tools/timers.py`, the phrases in `app.py`. The agent keeps `cronjob` for silent background jobs: whatever has to be said goes through `timer_set`.
 
 **Smart home.** `home.py` is a client of the [Tuya API](https://github.com/tuya/tuya-openclaw-skills); the tools `home_devices`, `home_state` and `home_control` exist only when `TUYA_API_KEY` is filled in. An action is translated into property codes using the device model with its limits and scale. Commands are sent 0.5 s apart, and the state is read again after each: a reply from Tuya only means "accepted". The device list is kept for a minute. The API is a trial, so all exchange with Tuya is in one file. With a real key **[verify]**.
 
@@ -194,7 +195,7 @@ The default LLM is `gpt-6-luna` ($0.10 / $0.50 per 1M tokens): inexpensive and p
 
 By default (`DASHBOARD_ACCESS=ssh`) the Hermes dashboard is started by `./pibox dashboard`: on demand, until the command is stopped, and only on 127.0.0.1. With `DASHBOARD_ACCESS=network` it runs as the `pibox-dashboard` service on 0.0.0.0:9119, that is, in all of the board's networks including VPN, with a `DASHBOARD_PASSWORD` login. The service waits for `pibox-hermes` to be ready and restarts together with it: without a running gateway the dashboard would start a second one. Its web interface is built in advance (`deploy/build-dashboard.sh`, the archive is in the repository); nothing is built on the board.
 
-The `./pibox` maintenance command: `status`, `logs`, `restart`, `doctor` (sound, microphone, key, Hermes, camera, Bluetooth, smart home, memory), `test-audio`, `test-leds`, `dashboard`, `say "text"`, `ask "question"` (without the microphone), `hermes ...`, `update`, `uninstall`.
+The `./pibox` maintenance command: `status`, `logs`, `restart`, `doctor` (sound, microphone, key, Hermes, clock and time zone, camera, Bluetooth, smart home, memory), `test-audio`, `test-leds`, `dashboard`, `say "text"`, `ask "question"` (without the microphone), `hermes ...`, `update`, `uninstall`.
 
 ## 9. Security
 
@@ -207,6 +208,7 @@ The `./pibox` maintenance command: `status`, `logs`, `restart`, `doctor` (sound,
 - A Bluetooth keyboard cannot be connected through the tool: it could type commands. An agent with a terminal is technically able to bypass this and the camera restrictions, see "this is not a sandbox".
 - Every picture taken with the `look` tool is noticeable: both LEDs and a click. A copy stays in the Hermes cache for up to 24 hours.
 - Code, not the model, decides what can be controlled in the smart home: locks, alarms and cameras are forbidden; risky and unfamiliar categories work only from `TUYA_ALLOW_RISKY` and after the word "подтверждаю" or "confirm" in the user's next phrase. The agent cannot confirm for the user.
+- `timer_set` works only while the agent is answering the user's question (`Assistant.conversing`): in IDLE and from a task it is refused, so that a page read on a schedule cannot create an entry. MCP does not say which run has called a tool, so a background job of Hermes that coincides with a conversation cannot be told from it, nor can instructions on a page read in the conversation itself.
 - `.env` has 600 permissions and is not in git. Keys are not written to the log.
 - Voice recordings are not saved to disk. Sound goes to OpenAI only after activation. The README tells the user that the voice is synthesised.
 - Web page content is untrusted. Review the permissions before connecting email and Telegram: such access combined with reading the web creates a risk of leaks through planted instructions.
@@ -231,6 +233,8 @@ The `./pibox` maintenance command: `status`, `logs`, `restart`, `doctor` (sound,
 | Bluetooth: 10 minutes of music on 2.4 and 5 GHz Wi-Fi | no interruptions |
 | Bluetooth: turn the speaker off during music; reboot the board | sound on the amplifier; the speaker is back |
 | Smart home: 10 commands to ordinary devices, 3 with confirmation | carried out correctly, ≤ 8 s |
+| Timer: the button in a pause and during the phrase; "snooze for five minutes" from 2 m | ≤ 200 ms; ≥ 9 of 10 |
+| Alarm after power-on with and without a network | on time; without a network after 10 minutes |
 | Camera: question → answer; reading text from 30 cm | ≤ 8 s; the text is correct |
 
 ## 11. Next

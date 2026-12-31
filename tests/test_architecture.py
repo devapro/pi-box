@@ -16,7 +16,7 @@ ALLOWED = {
     "reminders": BASE,  # it learns what to do when one is due from app
     "music": BASE | {"device"},
     "voice": BASE | {"music", "speech"},  # it knows the agent only as a Protocol and the outputs as watchers
-    "tools": BASE | {"device", "music", "home"},
+    "tools": BASE | {"device", "music", "home", "reminders"},
 } | dict.fromkeys(BASE, BASE)
 
 

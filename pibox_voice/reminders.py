@@ -81,7 +81,7 @@ class Reminders:
         self._entries: dict[int, Entry] = {}
         self._deadlines: dict[int, float] = {}  # countdowns by the monotonic clock; after a restart only `due` is left
         self._announced: set[int] = set()  # due, but not done yet
-        self._recent: deque[Entry] = deque(maxlen=RECENT)
+        self._recent: deque[tuple[float, Entry]] = deque(maxlen=RECENT)  # and when, by the monotonic clock
         self._changed = asyncio.Event()
         self._offset = self._clock.time() - self._clock.monotonic()
         self._trusted = False
@@ -106,7 +106,7 @@ class Reminders:
             due = self._clock.time() + seconds
         else:
             at, due = self._moment(at, day, days)
-        number = max([0, *self._entries, *(entry.number for entry in self._recent)]) + 1
+        number = max([0, *self._entries, *(entry.number for _, entry in self._recent)]) + 1
         entry = self._entries[number] = Entry(number, kind, text, due, at if days else "", days)
         if seconds is not None:
             self._deadlines[number] = self._clock.monotonic() + seconds
@@ -130,9 +130,15 @@ class Reminders:
     def list(self) -> list[Entry]:
         return sorted(self._entries.values(), key=lambda entry: entry.due)
 
-    def recent(self) -> list[Entry]:
-        """What was said or dismissed lately, the last one first: it may have to be set again."""
-        return [*reversed(self._recent)]
+    def recent(self) -> list[tuple[float, Entry]]:
+        """What was said or dismissed lately and how many seconds ago, the last one first: it may be set again."""
+        now = self._clock.monotonic()
+        return [(now - when, entry) for when, entry in reversed(self._recent)]
+
+    def now(self) -> tuple[float, bool]:
+        """The time that `due` is compared with, and whether it can be believed."""
+        self._follow_clock()
+        return self._clock.time(), self._trusted
 
     def _check(self, kind: str, text: str) -> None:
         if kind not in KINDS:
@@ -216,7 +222,7 @@ class Reminders:
         self._on_due(Due(entry, missed, lambda: self._entries.get(entry.number) is entry, lambda: self._done(entry)))
 
     def _done(self, entry: Entry) -> None:
-        self._recent.append(entry)
+        self._recent.append((self._clock.monotonic(), entry))
         if not entry.days and self._entries.get(entry.number) is entry:
             self._remove(entry.number)
             self._save()

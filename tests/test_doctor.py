@@ -23,6 +23,7 @@ def test_healthy_device(bench, whole, capsys):
     output = capsys.readouterr().out
     for line in ("✓ микрофон отвечает", "✓ слово активации", "– запасной голос Piper не установлен",
                  "– запасное распознавание tinyasr не установлено", "✓ камера: imx708_wide", "– Bluetooth: ",
+                 "✓ время: ", "часовой пояс", "часы ",
                  "✓ OpenAI: gpt-transcribe доступна", "✓ OpenAI: gpt-6-luna доступна",
                  "✓ OpenAI: gpt-realtime-2.1-mini доступна", "✓ Hermes отвечает"):
         assert line in output
