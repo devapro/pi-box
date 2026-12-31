@@ -4,14 +4,14 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>pi-box: a voice assistant on a Raspberry Pi 4</title>
-<meta name="description" content="A Russian-speaking voice assistant on a Raspberry Pi 4. Wake word or button, Hermes Agent, OpenAI, OpenRouter or Yandex voice, radio, camera and Tuya smart home.">
+<meta name="description" content="A voice assistant on a Raspberry Pi 4 that answers in the language of the question. Wake word or button, Hermes Agent, OpenAI, OpenRouter or Yandex voice, radio, camera and Tuya smart home.">
 <link rel="canonical" href="https://devapro.github.io/pi-box/">
 <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
 <meta name="theme-color" content="#0c4a35">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="pi-box">
 <meta property="og:title" content="pi-box: a voice assistant on a Raspberry Pi 4">
-<meta property="og:description" content="A Russian-speaking voice assistant you wire up yourself. Голосовой помощник, который вы собираете сами.">
+<meta property="og:description" content="A voice assistant you wire up yourself. Голосовой помощник, который вы собираете сами.">
 <meta property="og:url" content="https://devapro.github.io/pi-box/">
 <meta property="og:image" content="https://devapro.github.io/pi-box/assets/og.png">
 <meta property="og:image:width" content="1200">
@@ -50,13 +50,13 @@
       <div id="en" data-l="en">
         <h1>A voice assistant you wire up yourself</h1>
         <p class="lead">pi-box turns a Raspberry Pi 4, a microphone and a speaker into an assistant that searches the web, plays radio, looks through a camera and controls your smart home.</p>
-        <p class="note"><strong>It listens and speaks in Russian.</strong> Its error messages, settings comments and command output are in Russian too. The voice is computer generated.</p>
+        <p class="note"><strong>It answers in the language you ask in.</strong> The main language is Russian until you change it. Recorded error messages, settings comments and command output are in Russian only. The voice is computer generated.</p>
         <p class="actions"><a class="btn main" href="#en-install">Install it</a><a class="btn" href="https://github.com/devapro/pi-box">Source on GitHub</a></p>
       </div>
       <div id="ru" data-l="ru" lang="ru">
         <h1>Голосовой помощник, который вы собираете сами</h1>
         <p class="lead">pi-box превращает Raspberry Pi 4, микрофон и динамик в помощника: он ищет в интернете, включает радио, смотрит через камеру и управляет умным домом.</p>
-        <p class="note">Понимает русскую речь и отвечает по-русски. Голос помощника синтезирован компьютером.</p>
+        <p class="note">Отвечает на том языке, на котором вы спросили, основной язык задаётся в настройках. Голос помощника синтезирован компьютером.</p>
         <p class="actions"><a class="btn main" href="#ru-install">Установить</a><a class="btn" href="https://github.com/devapro/pi-box">Код на GitHub</a></p>
       </div>
     </div>
@@ -132,7 +132,7 @@
     </ul>
     <ol class="timing">
       <li><div class="lanes" aria-hidden="true"><i></i><i></i><i></i></div><div class="say"><h3>Wake it</h3><p>Say “Hey Jarvis” or press the button. The wake word is detected on the board itself.</p></div></li>
-      <li><div class="lanes" aria-hidden="true"><i class="l"></i><i></i><i class="tone"></i></div><div class="say"><h3>Ask</h3><p>Two rising notes sound and the first LED turns on. Ask in Russian; a pause ends your question.</p></div></li>
+      <li><div class="lanes" aria-hidden="true"><i class="l"></i><i></i><i class="tone"></i></div><div class="say"><h3>Ask</h3><p>Two rising notes sound and the first LED turns on. Ask in your language; a pause ends your question.</p></div></li>
       <li><div class="lanes" aria-hidden="true"><i></i><i class="t"></i><i class="beep"></i></div><div class="say"><h3>Wait</h3><p>A short beep, and the second LED turns on. A quiet double beep every few seconds means “still thinking”.</p></div></li>
       <li><div class="lanes" aria-hidden="true"><i></i><i></i><i class="s"></i></div><div class="say"><h3>Listen</h3><p>It answers aloud. It does not hear you now, so press the button if you want to stop it.</p></div></li>
       <li><div class="lanes" aria-hidden="true"><i class="l"></i><i></i><i class="tone"></i></div><div class="say"><h3>Go on</h3><p>The two notes sound again: for 6 seconds you can continue without the wake word.</p></div></li>
@@ -142,7 +142,7 @@
 
   <section id="en-ask" class="wrap">
     <h2>What you can ask</h2>
-    <p class="intro">Ask in ordinary words, in Russian. Here are some phrases with translations.</p>
+    <p class="intro">Ask in ordinary words. Here are some phrases in Russian, the default main language, with translations.</p>
     <div class="rows">
       <div class="row"><h3>Music and radio</h3><div>
         <ul class="phrases">
@@ -221,11 +221,13 @@ git clone https://github.com/devapro/pi-box.git &amp;&amp; cd pi-box</code></pre
         <li class="def"><code>openai</code>Default, with the <code>gpt-6-luna</code> model</li>
         <li><code>openrouter</code>Any model there that supports tools</li></ul></div>
       <div class="row"><div><h3>Hears</h3><code>STT_PROVIDER</code></div><ul class="opts">
-        <li class="def"><code>openai</code>Default</li><li><code>openrouter</code>Uses the same OpenRouter key</li></ul></div>
+        <li class="def"><code>openai</code>Default, with the <code>gpt-transcribe</code> model</li><li><code>openrouter</code>The same model through your OpenRouter key</li>
+        <li>Both run in the cloud and detect the language from the recording. There is no local recognition: only the wake word and the end of a phrase are detected on the board.</li></ul></div>
       <div class="row"><div><h3>Speaks</h3><code>TTS_ENGINE</code></div><ul class="opts">
-        <li class="def"><code>openai</code>Default</li><li><code>openrouter</code>Speech models that return PCM</li><li><code>yandex</code>Yandex SpeechKit, with a choice of voice, intonation and speed</li><li><code>piper</code>Runs on the board, free and without a network. It is also the fallback when a cloud voice fails.</li></ul></div>
+        <li class="def"><code>openai</code>Default. An OpenAI cloud voice that reads in the language of the answer.</li><li><code>openrouter</code>Cloud speech models that return PCM. Languages depend on the model.</li><li><code>yandex</code>Yandex SpeechKit in the cloud, with a choice of voice, intonation and speed. Each voice is made for one language.</li><li><code>piper</code>Local: runs on the board, free, without a key or a network. The installed voice is Russian. It is also the fallback when a cloud voice fails.</li></ul></div>
+      <div class="row"><div><h3>Language</h3><code>AGENT_LANGUAGE</code></div><p>The main language, <code>ru</code> by default. It is used when the language of the question is unclear. If you speak several languages, choose the <code>openai</code> or <code>openrouter</code> voice.</p></div>
     </div>
-    <p class="after">Apply changes with <code>./pibox restart</code>. After changing <code>TTS_ENGINE</code>, run <code>./install.sh</code>: it downloads what is needed.</p>
+    <p class="after">Apply changes with <code>./pibox restart</code>. After changing <code>TTS_ENGINE</code>, run <code>./install.sh</code>: it downloads what is needed. The README compares the <a href="https://github.com/devapro/pi-box/blob/main/README.en.md#voice">voices</a> and explains <a href="https://github.com/devapro/pi-box/blob/main/README.en.md#speech-recognition">speech recognition</a>.</p>
   </section>
 
   <section id="en-privacy" class="wrap">
@@ -234,7 +236,7 @@ git clone https://github.com/devapro/pi-box.git &amp;&amp; cd pi-box</code></pre
       <div class="row"><h3>Your voice</h3><p>Before activation, sound does not leave the board and is not stored. After activation, the recorded question goes to OpenAI or OpenRouter. Voice is not written to disk, but Hermes keeps the text of conversations on the board.</p></div>
       <div class="row"><h3>Other services</h3><p>Search queries go to search services, and searches for stations and recordings go to Radio Browser and archive.org. With the Yandex voice, the text of the answers goes to Yandex Cloud. Smart home commands pass through the Tuya cloud.</p></div>
       <div class="row"><h3>Camera</h3><p>A picture goes to OpenAI or OpenRouter with your question, and a copy stays on the board for up to 24 hours. Both LEDs are on for every picture taken with the camera tool. The agent can run commands and is technically able to bypass it. If that is unacceptable, cover the camera with a shutter.</p></div>
-      <div class="row"><h3>Risky devices</h3><p>Locks, alarms and Tuya cameras are always forbidden. Heaters, kettles, gates and everything unfamiliar are off until you list them, and then each command needs you to say <span lang="ru">«подтверждаю»</span> (“I confirm”). A heater plugged into a smart socket looks like a socket, so this does not protect it.</p></div>
+      <div class="row"><h3>Risky devices</h3><p>Locks, alarms and Tuya cameras are always forbidden. Heaters, kettles, gates and everything unfamiliar are off until you list them, and then each command needs you to say “confirm” or the Russian <span lang="ru">«подтверждаю»</span>. A heater plugged into a smart socket looks like a socket, so this does not protect it.</p></div>
       <div class="row"><h3>The agent</h3><p>It runs commands as your user, without sudo. Commands that Hermes considers dangerous are rejected, but this is a filter, not a sandbox. Do not keep anything valuable on the board, and set a spending limit in your account.</p></div>
     </div>
   </section>
@@ -344,11 +346,13 @@ git clone https://github.com/devapro/pi-box.git &amp;&amp; cd pi-box</code></pre
         <li class="def"><code>openai</code>По умолчанию, модель <code>gpt-6-luna</code></li>
         <li><code>openrouter</code>Любая модель оттуда с поддержкой инструментов (tools)</li></ul></div>
       <div class="row"><div><h3>Слышит</h3><code>STT_PROVIDER</code></div><ul class="opts">
-        <li class="def"><code>openai</code>По умолчанию</li><li><code>openrouter</code>Тот же ключ OpenRouter</li></ul></div>
+        <li class="def"><code>openai</code>По умолчанию, модель <code>gpt-transcribe</code></li><li><code>openrouter</code>Та же модель через ключ OpenRouter</li>
+        <li>Оба варианта облачные и определяют язык по записи. Локального распознавания нет: на самой плате определяются только слово активации и конец фразы.</li></ul></div>
       <div class="row"><div><h3>Говорит</h3><code>TTS_ENGINE</code></div><ul class="opts">
-        <li class="def"><code>openai</code>По умолчанию</li><li><code>openrouter</code>Речевые модели, которые отдают PCM</li><li><code>yandex</code>Yandex SpeechKit: можно выбрать голос, интонацию и скорость</li><li><code>piper</code>Работает на самой плате, без сети и бесплатно. Он же заменяет облачный голос при сбое.</li></ul></div>
+        <li class="def"><code>openai</code>По умолчанию. Облачный голос OpenAI, читает на языке ответа.</li><li><code>openrouter</code>Облачные речевые модели, которые отдают PCM. Языки зависят от модели.</li><li><code>yandex</code>Облачный Yandex SpeechKit: можно выбрать голос, интонацию и скорость. Каждый голос рассчитан на один язык.</li><li><code>piper</code>Локальный: работает на самой плате, бесплатно, без ключа и сети. Установленный голос русский. Он же заменяет облачный голос при сбое.</li></ul></div>
+      <div class="row"><div><h3>Язык</h3><code>AGENT_LANGUAGE</code></div><p>Основной язык, по умолчанию <code>ru</code>. На нём помощник отвечает, когда язык вопроса непонятен. Если говорите на разных языках, выбирайте голос <code>openai</code> или <code>openrouter</code>.</p></div>
     </div>
-    <p class="after">Изменения применяет <code>./pibox restart</code>. После смены <code>TTS_ENGINE</code> запустите <code>./install.sh</code>, он докачает нужное.</p>
+    <p class="after">Изменения применяет <code>./pibox restart</code>. После смены <code>TTS_ENGINE</code> запустите <code>./install.sh</code>, он докачает нужное. В README есть <a href="https://github.com/devapro/pi-box/blob/main/README.md#голос">сравнение голосов</a> и раздел о <a href="https://github.com/devapro/pi-box/blob/main/README.md#распознавание-речи">распознавании речи</a>.</p>
   </section>
 
   <section id="ru-privacy" class="wrap">
@@ -357,7 +361,7 @@ git clone https://github.com/devapro/pi-box.git &amp;&amp; cd pi-box</code></pre
       <div class="row"><h3>Ваш голос</h3><p>До активации звук не покидает плату и не сохраняется. После активации запись вопроса уходит в OpenAI или OpenRouter. На диск голос не пишется, но Hermes хранит на плате текст разговоров.</p></div>
       <div class="row"><h3>Другие сервисы</h3><p>Поисковые запросы уходят в поисковые сервисы, запросы на поиск станций и записей – в Radio Browser и archive.org. С голосом Яндекса текст ответов уходит в Yandex Cloud. Команды умному дому проходят через облако Tuya.</p></div>
       <div class="row"><h3>Камера</h3><p>Снимок уходит в OpenAI или OpenRouter вместе с вопросом, а копия хранится на плате до 24 часов. При каждой съёмке инструментом камеры горят оба светодиода. Агент умеет выполнять команды и технически может это обойти. Если это недопустимо, закрывайте камеру шторкой.</p></div>
-      <div class="row"><h3>Рискованные устройства</h3><p>Замки, сигнализация и камеры Tuya запрещены всегда. Обогреватели, чайники, ворота и всё незнакомое выключены, пока вы сами их не перечислите, и тогда каждую команду нужно подтвердить словом «подтверждаю». Обогреватель в умной розетке выглядит как розетка, его это не защищает.</p></div>
+      <div class="row"><h3>Рискованные устройства</h3><p>Замки, сигнализация и камеры Tuya запрещены всегда. Обогреватели, чайники, ворота и всё незнакомое выключены, пока вы сами их не перечислите, и тогда каждую команду нужно подтвердить словом «подтверждаю» или confirm. Обогреватель в умной розетке выглядит как розетка, его это не защищает.</p></div>
       <div class="row"><h3>Агент</h3><p>Он выполняет команды от имени вашего пользователя, без sudo. Команды, которые Hermes считает опасными, отклоняются, но это фильтр, а не песочница. Не храните на плате ничего ценного и поставьте в кабинете лимит расходов.</p></div>
     </div>
   </section>
