@@ -11,7 +11,7 @@ import traceback
 import uuid
 import wave
 from collections.abc import AsyncIterator, Awaitable, Callable, Coroutine, Iterable
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from typing import Protocol
 
 from ..config import ROOT, Config
@@ -40,21 +40,28 @@ ALERT_SECONDS = 300.0  # how long a timer or an alarm repeats
 ALERT_PAUSE_SECONDS = 5.0  # between repeats: time to say the wake word
 ALERT_SPEECH_SECONDS = 8.0  # without a sound from the speech engine
 ALERT_PATIENCE_SECONDS = 20.0  # how long an urgent alert lets a conversation go on
+AGENT_START_SECONDS = 600.0  # how long a task waits for Hermes, which takes a minute or more after power-on
 
 
-@dataclass(frozen=True, eq=False)
+@dataclass(eq=False)
 class Alert:
-    """Something to say without being asked."""
+    """Something to say without being asked. The assistant keeps its progress here, so each one is used once."""
     text: str
     urgent: bool = False  # a timer or an alarm: does not wait for a long conversation to end
     times: int = 1  # how often it is said; 0 is again and again for ALERT_SECONDS
     later: bool = False  # only after the next conversation: nobody may be awake now
     on_end: Callable[[], None] = lambda: None  # it was dismissed or has been said; not called by close()
-    wanted: Callable[[], bool] = lambda: True  # asked before it starts: it may have been cancelled while waiting
+    wanted: Callable[[], bool] = lambda: True  # asked before it sounds: it may have been cancelled while waiting
+    said: int = field(default=0, init=False)
+    failed: bool = field(default=False, init=False)  # the last time it was said
+    end: float = field(default=0, init=False)  # when to stop repeating, known once it has begun
+    speech: list[bytes] = field(default_factory=list, init=False, repr=False)  # kept for the next repeats
 
 
+@dataclass(eq=False)
 class _Task(Alert):
     """The text is for the agent, and its answer is what will be said."""
+    patient: bool = True  # waits for Hermes to start
 
 
 class Agent(Protocol):
@@ -115,11 +122,17 @@ class Assistant:
         self._pausing = False  # between the repeats of an alert the wake word is listened for
         self._unwinding: set[asyncio.Task] = set()  # what was stopped and may still be closing its speech connection
         self._closed = False
+        self._agent_answers = False  # unlike `agent_ready` in the status, only after it has really been checked
         self.heard = (0, "")  # number and text of the last question: a risky action needs the user's own words
 
     @property
     def state(self) -> State:
         return self.status.state
+
+    @property
+    def conversing(self) -> bool:
+        """The agent may be working on the user's own question now, not on a scheduled task."""
+        return self.state in (State.THINKING, State.SPEAKING) and self._alert is None
 
     # --- inputs: both run in the event loop and never block ---
 
@@ -164,8 +177,10 @@ class Assistant:
 
     def perform(self, text: str, on_end: Callable[[], None] = lambda: None,
                 wanted: Callable[[], bool] = lambda: True) -> None:
-        """Give the agent a scheduled task as soon as the state is IDLE and say the answer. Never blocks."""
-        self.announce(_Task(text, on_end=on_end, wanted=wanted))
+        """Give the agent a scheduled task when the state is IDLE and Hermes is ready, say the answer. Never blocks."""
+        task = _Task(text, on_end=on_end, wanted=wanted)
+        self.announce(task)
+        asyncio.get_running_loop().call_later(AGENT_START_SECONDS, self._lose_patience, task)
 
     def on_fault(self, active: bool) -> None:
         """A lasting fault of the microphone has begun or is over."""
@@ -273,15 +288,24 @@ class Assistant:
         if self._patience:
             self._patience.cancel()
             self._patience = None
-        self._queue = [alert for alert in self._queue if alert.wanted()]
-        if not self._queue:
-            return
-        alert = self._alert = min(self._queue, key=lambda waiting: not waiting.urgent)
-        self._queue.remove(alert)
+        alert = self._alert = self._take()
         if isinstance(alert, _Task):
             self._run(State.THINKING, self._guard(lambda: self._perform(alert.text)))
-        else:
-            self._run(State.ALERTING, self._ring(alert))
+        elif alert:
+            self._run(State.ALERTING, self._ring())
+
+    def _take(self) -> Alert | None:
+        self._queue = [alert for alert in self._queue if alert.wanted()]
+        ready = [alert for alert in self._queue
+                 if self._agent_answers or not isinstance(alert, _Task) or not alert.patient]
+        alert = min(ready, key=lambda waiting: not waiting.urgent, default=None)
+        if alert:
+            self._queue.remove(alert)
+        return alert
+
+    def _lose_patience(self, task: _Task) -> None:
+        task.patient = False  # the attempt will tell the user what is wrong
+        self._next()
 
     @property
     def _urgent(self) -> bool:
@@ -312,46 +336,53 @@ class Assistant:
         self._update(question=text, answer="")
         await self._answer(text, f"pibox-task-{uuid.uuid4().hex}")
 
-    async def _ring(self, alert: Alert) -> None:
+    async def _ring(self) -> None:
+        """Until `_alert` has been said. Urgent ones take turns: each pause belongs to the one just said."""
         clock = asyncio.get_running_loop().time
-        end, speech, count = clock() + ALERT_SECONDS, [], 0
         while True:
-            sounded = await self._sound(alert.text, speech)
-            count += 1
-            if count == alert.times or not alert.times and clock() + ALERT_PAUSE_SECONDS >= end:
+            alert = self._alert
+            alert.end = alert.end or clock() + ALERT_SECONDS
+            if clock() >= alert.end:
+                break
+            alert.failed = not await self._sound(alert)
+            alert.said += 1
+            if alert.said == alert.times:
                 break
             self._wake.reset()
             self._muted_until = clock() + self._config.tail_seconds
             self._pausing = True
             await asyncio.sleep(ALERT_PAUSE_SECONDS)
             self._pausing = False
-        if not sounded:
+            if self._urgent:
+                self._queue.append(alert)
+                self._alert = self._take()
+        if alert.failed:
             self._show_error()
 
-    async def _sound(self, text: str, speech: list[bytes]) -> bool:
-        """The tone needs no network, so it comes first. `speech` keeps the words for the next repeats."""
+    async def _sound(self, alert: Alert) -> bool:
+        """The tone needs no network, so it comes first."""
         try:
             await self._speaker.play(TONE_ALERT, floor=ALERT_VOLUME)
-            if speech:
-                await self._speaker.play(b"".join(speech), floor=ALERT_VOLUME)
+            if alert.speech:
+                await self._speaker.play(b"".join(alert.speech), floor=ALERT_VOLUME)
             else:
-                async with contextlib.aclosing(self._alert_speech(text, speech)) as audio:
+                async with contextlib.aclosing(self._alert_speech(alert)) as audio:
                     await self._speaker.play_stream(audio, SPEECH_RATE, floor=ALERT_VOLUME)
         except Exception as exc:  # whatever is broken now may work at the next repeat
             log.error("the alert was not said: %r", exc)
             return False
         return True
 
-    async def _alert_speech(self, text: str, speech: list[bytes]) -> AsyncIterator[bytes]:
+    async def _alert_speech(self, alert: Alert) -> AsyncIterator[bytes]:
         await self._unwound()
         splitter, chunks = SentenceSplitter(), []
-        for sentence in [*splitter.feed(text), *splitter.flush()]:
+        for sentence in [*splitter.feed(alert.text), *splitter.flush()]:
             async with contextlib.aclosing(self._tts.synthesize(sentence)) as source:
                 while (chunk := await self._soon(anext(source, None))) is not None:
                     chunks.append(chunk)
                     yield chunk
         await self._soon(self._tts.close())
-        speech += chunks
+        alert.speech = chunks
 
     @staticmethod
     async def _soon[T](work: Awaitable[T]) -> T:
@@ -376,11 +407,14 @@ class Assistant:
                 except Exception as exc:  # whatever is wrong, it is not ready
                     if self.status.agent_ready:
                         log.warning("waiting for Hermes: %s", exc)
+                    self._agent_answers = False
                     self._update(agent_ready=False)
                 else:
                     if not self.status.agent_ready:
                         log.info("Hermes is ready")
+                    self._agent_answers = True
                     self._update(agent_ready=True)
+                    self._next()  # a task may have been waiting for this
                 await asyncio.sleep(check_seconds if self.status.agent_ready else retry_seconds)
         finally:
             self._update(agent_ready=True)  # nobody checks any more, so there is nothing to report
