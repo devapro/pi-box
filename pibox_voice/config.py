@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import os
+import re
 from dataclasses import dataclass, field, fields
 from pathlib import Path
 
@@ -58,6 +59,12 @@ def number(kind, low, high):
     return check
 
 
+def language(value: str) -> str:
+    if not re.fullmatch(r"[a-z]{2}", value.lower()):
+        raise ValueError("нужен код языка из двух букв, например ru, en, de")
+    return value.lower()
+
+
 def openrouter_model(name: str) -> str:
     """OpenRouter names models vendor/model; a bare name is an OpenAI one."""
     return name if "/" in name else f"openai/{name}"
@@ -89,6 +96,8 @@ class Config:
     yandex_tts_speed: float = setting("YANDEX_TTS_SPEED", 1.0, number(float, 0.1, 3))
     piper_model: str = setting("PIPER_MODEL", "models/ru_RU-dmitri-medium.onnx")
     agent_name: str = setting("AGENT_NAME", "Джарвис")
+    # Not just LANGUAGE: that is a standard variable of the system locale, and the environment wins over .env.
+    agent_language: str = setting("AGENT_LANGUAGE", "ru", language)
     wake_engine: str = setting("WAKE_ENGINE", "micro", choice("micro", "vosk"))
     wake_model: str = setting("WAKE_MODEL", "")
     wake_word: str = setting("WAKE_WORD", "джарвис", str.lower)

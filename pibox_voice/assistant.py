@@ -16,7 +16,7 @@ from .errors import VoiceError
 from .leds import LISTEN, THINK, Leds
 from .player import Player
 from .recorder import Recorder
-from .text import SentenceSplitter
+from .text import SentenceSplitter, cut_notice
 from .tts import RATE, Synthesizer
 from .wake import WakeWord
 
@@ -276,7 +276,7 @@ class Assistant:
                     if length >= self._config.max_answer_chars:
                         log.info("answer is cut at %d characters", length)
                         self._spawn(self._agent.stop())  # do not pay for the unread rest
-                        yield "Остальное не читаю: ответ слишком длинный."
+                        yield cut_notice(sentence)
                         return
         for sentence in splitter.flush():
             yield sentence

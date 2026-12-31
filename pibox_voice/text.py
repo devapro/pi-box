@@ -11,10 +11,11 @@ _FENCE = re.compile(r"^\s*```.*$", re.M)
 _EMPHASIS = re.compile(r"\*{1,3}|`+|~~|(?<!\w)_{1,3}|_{1,3}(?!\w)")
 _EMOJI = re.compile("[\U0001F000-\U0001FAFF\u2600-\u27BF\u200d\ufe0f]")
 
-_END = re.compile(r"[.!?…]+[»”\")]*(?=\s)|\n+")
+_END = re.compile(r"[.!?…]+[»”\")]*(?=\s)|[。！？]+|\n+")
 # A dot after these does not end a sentence.
 _ABBREVIATION = re.compile(
     r"(?:^|[\s(«.])(?:т|е|д|п|к|г|гг|в|вв|н|э|ул|пр|просп|им|см|ср|руб|коп|тыс|млн|млрд|стр|рис|др|проч|напр|св|обл|р"
+    r"|mr|mrs|ms|dr|prof|vs"
     r"|[А-ЯЁA-Z])\.$", re.I)
 
 MIN_CHARS = 12
@@ -38,6 +39,13 @@ def clean(text: str) -> str:
 
 def speakable(text: str) -> bool:
     return any(char.isalnum() for char in text)
+
+
+def cut_notice(answer: str) -> str:
+    """Said instead of the unread rest, so it has to match the language of the answer."""
+    if re.search("[а-яё]", answer, re.I):
+        return "Остальное не читаю: ответ слишком длинный."
+    return "I'll stop here: the answer is too long."
 
 
 class SentenceSplitter:

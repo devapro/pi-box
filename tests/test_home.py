@@ -177,6 +177,9 @@ async def test_risky_devices_wait_for_the_users_own_word(cloud, home):
     assert await attempt(5, "Подтверждаю") == 0  # the request for "on" is two phrases old
     assert await attempt(6, "Подтверждаю!") == 1
     assert await attempt(6, "Подтверждаю!") == 1  # once
+    for turn, refusal in enumerate(("Turn it on", "I don't confirm", "I can’t confirm that", "Do not confirm"), 7):
+        assert await attempt(turn, refusal) == 1
+    assert await attempt(11, "Confirm.") == 2
 
 
 @scenario

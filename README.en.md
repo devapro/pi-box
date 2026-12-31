@@ -2,11 +2,11 @@
 
 [Русский](README.md) | **English**
 
-A voice assistant on a Raspberry Pi 4 (2 GB). Say "Hey Jarvis" or press a button, ask a question in Russian and hear the answer.
+A voice assistant on a Raspberry Pi 4 (2 GB). Say "Hey Jarvis" or press a button, ask a question and hear the answer in the same language.
 
-> **The assistant listens and speaks in Russian.** Its instructions, error messages, `.env` comments and the output of the commands are in Russian too. Example phrases below are translated; in real use you say them in Russian.
+> **The assistant answers in the language of the question.** The main language is Russian by default; set `AGENT_LANGUAGE=en` for English, see [Language](#language). Recorded error messages, `.env` comments and the output of the commands are in Russian only.
 
-The thinking is done by [Hermes Agent](https://github.com/NousResearch/hermes-agent) with a cloud model from OpenAI or [OpenRouter](https://openrouter.ai): it searches the web, opens pages, remembers what matters and can work with files. The same providers recognise and synthesise speech; the voice can also come from Yandex SpeechKit or from Piper on the board itself. The wake word is detected on the board.
+The thinking is done by [Hermes Agent](https://github.com/NousResearch/hermes-agent) with a cloud model from OpenAI or [OpenRouter](https://openrouter.ai): it searches the web, opens pages, remembers what matters and can work with files. The same providers recognise and synthesise speech; the voice can also come from Yandex SpeechKit or from Piper on the board itself: [compare the options](#voice). The wake word is detected on the board.
 
 > **The assistant's voice is computer generated**, it is not a real person.
 
@@ -160,13 +160,13 @@ The assistant remembers a conversation for 15 minutes, then starts a new one. It
 
 The assistant controls devices from the Smart Life or Tuya Smart app: "turn off the kitchen light", "make the chandelier brighter", "set the air conditioner to twenty-two", "what is the temperature in the bedroom?".
 
-1. In the app, give the devices clear Russian names and sort them into rooms.
+1. In the app, give the devices clear names in the language you speak and sort them into rooms.
 2. Get a key at <https://tuya.ai> with the same account as in the app. It starts with `sk-`. The Access ID and Access Secret from the developer console will not work.
 3. Put it into `.env` as `TUYA_API_KEY` and run `./pibox restart`. The region is taken from the key: `sk-EU` means `https://openapi.tuyaeu.com`.
 4. `./pibox doctor` checks the key and lists the devices.
 
 - **Controlled freely:** lights, sockets, switches, climate, curtains, vacuum cleaner and TV. Sensors can be asked for their readings.
-- **Heaters, kettles, gates and everything unfamiliar** are off by default. List their names separated by commas in `TUYA_ALLOW_RISKY`, and the assistant will carry out the command after you say "подтверждаю" ("I confirm").
+- **Heaters, kettles, gates and everything unfamiliar** are off by default. List their names separated by commas in `TUYA_ALLOW_RISKY`, and the assistant will carry out the command after you say "confirm" or the Russian "подтверждаю".
 - **Locks, alarms and cameras** are always forbidden.
 - If a heater is plugged into a smart socket, the assistant sees only the socket and will not ask for confirmation.
 - Lamp colours and scenes are not supported yet. Control does not work without internet.
@@ -186,6 +186,7 @@ All settings are in `.env`, each with an explanation (in Russian). Only the key 
 | `TTS_VOICE` | `marin` | OpenAI voice |
 | `YANDEX_TTS_VOICE`, `YANDEX_TTS_ROLE`, `YANDEX_TTS_SPEED` | `marina`, empty, `1.0` | Yandex voice, intonation and speed |
 | `AGENT_NAME` | `Джарвис` | the assistant's name in conversation |
+| `AGENT_LANGUAGE` | `ru` | main language, see [Language](#language) |
 | `WAKE_ENGINE` | `micro` | `micro` or `vosk` (a Russian word without training) |
 | `WAKE_THRESHOLD` | from the model | wake word sensitivity |
 | `FOLLOWUP_SECONDS` | `6` | how long to wait for a follow-up after the answer |
@@ -202,6 +203,42 @@ All settings are in `.env`, each with an explanation (in Russian). Only the key 
 | `SEARCH_PROVIDER`, `SEARCH_API_KEY` | empty | your own search key instead of the free mode |
 
 The rest are listed in [.env.example](.env.example). After changing `WAKE_ENGINE`, `TTS_ENGINE`, `INSTALL_PIPER` or `BROWSER_ENGINE`, run `./install.sh`: it downloads what is needed.
+
+### Language
+
+The assistant answers in the language of the question. You can also ask for one: "answer in English". `AGENT_LANGUAGE` is the main language, a two-letter code: `ru`, `en`, `de` and so on. The assistant uses it when the language of the question is unclear, and speech recognition gets it as a hint.
+
+- The cloud voices of OpenAI and OpenRouter read the text in the language of the answer. Yandex and Piper voices are made for one language, see [below](#voice).
+- Recorded error phrases («Нет связи с интернетом» and others), command output and `.env` comments stay in Russian.
+- The wake word does not depend on this setting.
+
+### Speech recognition
+
+A cloud service turns the recorded question into text; `STT_PROVIDER` selects it. There is no local recognition: only the wake word and the end of a phrase are detected on the board.
+
+| `STT_PROVIDER` | Key | Model |
+|---|---|---|
+| `openai` (default) | `OPENAI_API_KEY` | `STT_MODEL`, `gpt-transcribe` by default |
+| `openrouter` | `OPENROUTER_API_KEY` | the same `STT_MODEL`; `openai/` is added to a name without "/" |
+
+The service detects the language from the recording. As a hint it gets the assistant's name and the main language. The language of a very short phrase may be detected wrongly; if so, repeat the question in a few more words.
+
+### Voice
+
+The engine in `TTS_ENGINE` speaks the answers:
+
+| `TTS_ENGINE` | Where it runs | What it needs | Languages | Voice settings |
+|---|---|---|---|---|
+| `openai` (default) | OpenAI cloud | `OPENAI_API_KEY` | language of the answer | `TTS_MODEL`, `TTS_VOICE` |
+| `openrouter` | OpenRouter cloud | `OPENROUTER_API_KEY` | depend on the model | `OPENROUTER_TTS_MODEL`, `OPENROUTER_TTS_VOICE` |
+| `yandex` | Yandex SpeechKit | `YANDEX_API_KEY` | one, the main language of the voice: `marina` is Russian, `john` is English | `YANDEX_TTS_VOICE`, `YANDEX_TTS_ROLE`, `YANDEX_TTS_SPEED` |
+| `piper` | on the board itself | nothing: no key, network or payment | one, Russian for the installed voice | `PIPER_MODEL` |
+
+- **If you speak several languages,** choose `openai` or `openrouter`. A Yandex or Piper voice gets an answer in a language it was not made for and may read it unintelligibly.
+- **Fallback voice.** With `INSTALL_PIPER=true` the installer adds Piper, which finishes the answer if the cloud voice fails. It is Russian.
+- **Another Piper voice.** Download the `.onnx` and `.onnx.json` files from the [catalogue](https://huggingface.co/rhasspy/piper-voices) into `models/` and put the path to the `.onnx` file in `PIPER_MODEL`.
+
+After changing `TTS_ENGINE`, run `./install.sh`, then listen: `./pibox say "Hello"`.
 
 ### OpenRouter
 

@@ -38,10 +38,15 @@ def test_values_and_environment_priority(tmp_path):
     assert (config.volume, config.mic_gain_db, config.mic_channel) == (40, 12.5, "mix")
 
 
-@pytest.mark.parametrize("line", ["VOLUME=loud", "VOLUME=101", "MIC_CHANNEL=up", "WAKE_THRESHOLD=2", "BUTTON_GPIO=99"])
+@pytest.mark.parametrize("line", ["VOLUME=loud", "VOLUME=101", "MIC_CHANNEL=up", "WAKE_THRESHOLD=2", "BUTTON_GPIO=99",
+                                  "AGENT_LANGUAGE=english"])
 def test_bad_values_name_the_setting(tmp_path, line):
     with pytest.raises(ConfigError, match=line.split("=")[0]):
         load(write(tmp_path, line), {})
+
+
+def test_language_ignores_the_system_locale(tmp_path):
+    assert load(write(tmp_path, "AGENT_LANGUAGE=EN"), {"LANGUAGE": "de_DE:de"}).agent_language == "en"
 
 
 def test_secrets_are_not_in_repr(tmp_path):

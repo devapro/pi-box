@@ -30,10 +30,9 @@ class CloudTranscriber:
         form = aiohttp.FormData()
         form.add_field("file", to_wav(pcm), filename="speech.wav", content_type="audio/wav")
         form.add_field("model", model)
-        form.add_field("prompt", f"Вопрос голосовому помощнику по имени {self._config.agent_name}.")
-        # gpt-transcribe at OpenAI takes a list; older models and OpenRouter take the singular field.
-        field = "languages[]" if model.startswith("gpt-transcribe") else "language"
-        form.add_field(field, "ru")
+        # No language field: the question may be in any language, and it is detected from the audio.
+        form.add_field("prompt", f"Вопрос голосовому помощнику по имени {self._config.agent_name}. Чаще всего на языке "
+                                 f"с кодом {self._config.agent_language}, но может быть на любом.")
         try:
             async with self._http.post(
                     f"{base_url}/audio/transcriptions", data=form,

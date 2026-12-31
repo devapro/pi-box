@@ -38,6 +38,8 @@ COVER = (r"control", r"control_\d+")
 
 CACHE_SECONDS = 60
 CONFIRM_SECONDS = 120
+CONFIRM_WORDS = {"подтверждаю", "confirm"}
+REFUSAL_WORDS = {"не", "not", "no", "never", "cannot", "t"}  # "t" is left of "don't" and "can't"
 MAX_DEVICES = 20
 GAP = 0.5  # between commands, as Tuya advises
 
@@ -274,11 +276,11 @@ class Home:
         asked, when = self._pending.pop(request, (None, 0.0))
         if asked is not None and turn == asked + 1 and time.monotonic() - when < CONFIRM_SECONDS:
             words = re.findall(r"\w+", phrase.casefold())
-            if "подтверждаю" in words and "не" not in words:
+            if CONFIRM_WORDS & set(words) and not REFUSAL_WORDS & set(words):
                 return
         self._pending[request] = turn, time.monotonic()
         raise ToolError("НЕ выполнено, нужно подтверждение. Назови пользователю устройство и действие и попроси сказать "
-                        "«подтверждаю». После его ответа повтори этот же вызов")
+                        "«подтверждаю», а если он говорит не по-русски – английское confirm. После его ответа повтори этот же вызов")
 
     # --- tools ---
 

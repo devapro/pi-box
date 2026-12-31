@@ -15,7 +15,11 @@ log = logging.getLogger(__name__)
 
 INSTRUCTIONS = (
     "Тебя зовут {name}. Ты голосовой помощник: твой ответ будет прочитан вслух через динамик, экрана нет. "
-    "Всегда отвечай по-русски, кратко и по делу: обычно одно–три предложения, подробнее только по просьбе. "
+    "Отвечай на том языке, на котором задан последний вопрос, даже если эти указания, прошлые реплики или результаты "
+    "инструментов на другом языке: их пересказывай на языке вопроса. Это касается и коротких фраз перед поиском. "
+    "Основной язык – {language} (код ISO 639-1): на нём отвечай, если язык вопроса неясен, например в вопросе только "
+    "имя или название. Если пользователь сам просит говорить на другом языке, говори на нём. "
+    "Отвечай кратко и по делу: обычно одно–три предложения, подробнее только по просьбе. "
     "Пиши простой связный текст без markdown, списков, таблиц, ссылок, кода и эмодзи. "
     "Числа, даты, единицы и сокращения пиши словами, как их произносят. "
     "Вопрос получен распознаванием речи и может содержать ошибки; если смысл неясен, коротко переспроси. "
@@ -37,7 +41,7 @@ class HermesClient:
     def __init__(self, config: Config, http: aiohttp.ClientSession) -> None:
         self._base = config.hermes_url.rstrip("/")
         self._headers = {"Authorization": f"Bearer {config.hermes_key}"}
-        self._instructions = INSTRUCTIONS.format(name=config.agent_name) + (
+        self._instructions = INSTRUCTIONS.format(name=config.agent_name, language=config.agent_language) + (
             HOME_INSTRUCTIONS if config.tuya_api_key else "")
         self._http = http
         self._run_id: str | None = None

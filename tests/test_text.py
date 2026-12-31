@@ -1,6 +1,6 @@
 import pytest
 
-from pibox_voice.text import MAX_CHARS, SentenceSplitter, clean
+from pibox_voice.text import MAX_CHARS, SentenceSplitter, clean, cut_notice
 
 
 def split(text, size=3):
@@ -27,6 +27,13 @@ def test_abbreviations_and_decimals():
     assert split("Это было в 1961 г. на космодроме, т. е. давно. Высота 3.5 км.") == [
         "Это было в 1961 г. на космодроме, т. е. давно.", "Высота 3.5 км."]
     assert split("Роман написал Л. Н. Толстой в 1869 году.") == ["Роман написал Л. Н. Толстой в 1869 году."]
+
+
+def test_other_languages():
+    assert split("Mr. Smith met Dr. Jones yesterday. They talked.") == ["Mr. Smith met Dr. Jones yesterday.", "They talked."]
+    assert split("今天天气很好，阳光明媚，气温适宜。明天可能会下雨，请记得带伞。", 1) == [
+        "今天天气很好，阳光明媚，气温适宜。", "明天可能会下雨，请记得带伞。"]
+    assert "слишком длинный" in cut_notice("Это ответ.") and "too long" in cut_notice("This is the answer.")
 
 
 def test_newline_ends_a_short_remark():

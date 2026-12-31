@@ -118,9 +118,10 @@ def test_wake_word_to_spoken_answer(bench):
             assert box.state is State.IDLE
     asyncio.run(scenario())
     form = bench.openai.forms[0]
-    assert form["model"] == "gpt-transcribe" and form["languages[]"] == "ru"
+    assert form["model"] == "gpt-transcribe" and not {"language", "languages[]"} & set(form)
     assert 1.0 < len(form["file"]) / 32000 < 5
     assert bench.hermes.runs[0]["input"] == "Привет, как дела?" and "Джарвис" in bench.hermes.runs[0]["instructions"]
+    assert "Основной язык – ru" in bench.hermes.runs[0]["instructions"] and "кодом ru" in form["prompt"]
     assert bench.openai.spoken == ["Здравствуйте!", "Это поддельный ответ.", "Он состоит из трёх предложений."]
     assert bench.openai.sessions[0]["audio"]["output"]["voice"] == "marin"
     assert max(bench.loud_seconds()) == pytest.approx(1.8, abs=0.15)  # three sentences of 0.6 s
@@ -140,7 +141,7 @@ def test_speech_through_openrouter_only(bench, rate):
             await bench.state(State.IDLE)
     asyncio.run(scenario())
     form = bench.openai.forms[0]
-    assert form["model"] == "openai/gpt-transcribe" and form["language"] == "ru" and "languages[]" not in form
+    assert form["model"] == "openai/gpt-transcribe" and not {"language", "languages[]"} & set(form)
     assert [request["input"] for request in bench.openai.speech] == [
         "Здравствуйте!", "Это поддельный ответ.", "Он состоит из трёх предложений."]
     assert bench.openai.speech[0]["voice"] == "Kore" and bench.openai.speech[0]["response_format"] == "pcm"

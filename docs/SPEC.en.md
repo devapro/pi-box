@@ -6,7 +6,7 @@ Status: v1, 2026-12-24, implemented. The mark **[verify]** means that a fact com
 
 ## 1. Goal
 
-A box with a microphone and a speaker. The user says the wake word, asks a question in Russian and hears the answer. The "brain" is Hermes Agent with a cloud LLM.
+A box with a microphone and a speaker. The user says the wake word, asks a question and hears the answer in the same language. The "brain" is Hermes Agent with a cloud LLM.
 
 **Acceptance criterion:** on a clean Raspberry Pi OS Lite 64-bit (Debian 13 trixie), over SSH:
 
@@ -19,7 +19,7 @@ cp .env.example .env && nano .env     # only OPENAI_API_KEY is required
 After this (and an automatic reboot if I2S changed) the agent works on its own and starts at every power-on. There are no other manual steps.
 
 ### Included in v1
-- Activation by voice and button, dialogue in Russian, spoken answers.
+- Activation by voice and button, spoken answers in the language of the question, main language in `AGENT_LANGUAGE`.
 - Web search and page reading, a browser for complex sites.
 - A general agent: Hermes memory and skills.
 - Internet radio, streams, audio files, audio downloads.
@@ -108,11 +108,11 @@ Music plays only in IDLE. Leaving it for any reason stops the music and releases
 
 **End of speech.** `pymicro-vad`, without torch.
 
-**STT.** Interface `transcribe(pcm) -> str`. The language is set to `ru`, with a hint containing the agent's name. Recordings that are too short and empty results are not sent to Hermes.
+**STT.** Interface `transcribe(pcm) -> str`. Provider: `STT_PROVIDER`, cloud only. The request does not set a language, the service detects it from the recording; the hint contains the agent's name and the main language. Accuracy on short phrases **[verify]**. Recordings that are too short and empty results are not sent to Hermes.
 
-**Hermes.** The API is only on 127.0.0.1, the installer generates the key. Runs are started through the Runs API: it has an event stream and a server-side stop (`POST /v1/runs/{id}/stop`). Provider `openai-api`, tools: web, terminal, files, skills, tasks, memory, schedule. Update only through `./pibox update`: the `hermes update` command would break the pinned version. The instruction for voice: answer in Russian, briefly, without markdown, links or tables, and write numbers so that they are easy to read aloud.
+**Hermes.** The API is only on 127.0.0.1, the installer generates the key. Runs are started through the Runs API: it has an event stream and a server-side stop (`POST /v1/runs/{id}/stop`). Provider `openai-api`, tools: web, terminal, files, skills, tasks, memory, schedule. Update only through `./pibox update`: the `hermes update` command would break the pinned version. The instruction for voice: answer in the language of the question, or in `AGENT_LANGUAGE` if it is unclear, briefly, without markdown, links or tables, and write numbers so that they are easy to read aloud.
 
-**TTS.** Interface `synthesize(text) -> PCM stream`. The text is split into sentences and cleaned of markdown and URLs. OpenAI: Realtime API, one connection for the duration of the answer, an instruction to read the text verbatim and add nothing. A Realtime model is conversational, so verbatim reading **[verify]**. On an OpenAI error, switch to Piper if it is installed.
+**TTS.** Interface `synthesize(text) -> PCM stream`. The text is split into sentences and cleaned of markdown and URLs. OpenAI: Realtime API, one connection for the duration of the answer, an instruction to read the text verbatim, in its own language, and add nothing. Yandex and Piper voices are made for one language, and the voice is not selected by language automatically. A Realtime model is conversational, so verbatim reading **[verify]**. On an OpenAI error, switch to Piper if it is installed.
 
 **OpenRouter.** Model: the `openrouter` provider in Hermes. Recognition: the same `/audio/transcriptions` as OpenAI. Voice: `/audio/speech` in PCM format, one request per sentence; `google/gemini-3.8-flash-lite-tts` by default. The OpenRouter documentation does not state the PCM rate for every model; if the response does not name it, 24 kHz is assumed. With a real key **[verify]**, including the effect of `LLM_REASONING`.
 
@@ -146,7 +146,7 @@ Everything except the OS was measured on x86_64 in a container; on the Pi **[ver
 
 ## 7. Settings (`.env`)
 
-A key is required for every cloud in use: `OPENAI_API_KEY`, `OPENROUTER_API_KEY`, `YANDEX_API_KEY` (voice only). The cloud is chosen separately for the model, recognition and voice: `LLM_PROVIDER`, `STT_PROVIDER`, `TTS_ENGINE`. Everything else has working defaults and a comment in Russian: the LLM, STT and TTS models and the voice, the wake word engine and sensitivity, `FOLLOWUP_SECONDS`, `SESSION_IDLE_MINUTES`, `MIC_CHANNEL`, microphone gain, volume, `MUSIC_VOLUME`, `CAMERA_ROTATION`, `BUTTON_GPIO`, `LED_LISTEN_GPIO`, `LED_THINK_GPIO`, `TUYA_API_KEY`, `TUYA_BASE_URL`, `TUYA_ALLOW_RISKY`, `DASHBOARD_ACCESS` and `DASHBOARD_PASSWORD`, `BROWSER_ENGINE`, an optional search key, the answer size limit.
+A key is required for every cloud in use: `OPENAI_API_KEY`, `OPENROUTER_API_KEY`, `YANDEX_API_KEY` (voice only). The cloud is chosen separately for the model, recognition and voice: `LLM_PROVIDER`, `STT_PROVIDER`, `TTS_ENGINE`. Everything else has working defaults and a comment in Russian: `AGENT_LANGUAGE`, the LLM, STT and TTS models and the voice, the wake word engine and sensitivity, `FOLLOWUP_SECONDS`, `SESSION_IDLE_MINUTES`, `MIC_CHANNEL`, microphone gain, volume, `MUSIC_VOLUME`, `CAMERA_ROTATION`, `BUTTON_GPIO`, `LED_LISTEN_GPIO`, `LED_THINK_GPIO`, `TUYA_API_KEY`, `TUYA_BASE_URL`, `TUYA_ALLOW_RISKY`, `DASHBOARD_ACCESS` and `DASHBOARD_PASSWORD`, `BROWSER_ENGINE`, an optional search key, the answer size limit.
 
 The default LLM is `gpt-6-luna` ($0.10 / $0.50 per 1M tokens): inexpensive and present in the Hermes model list for an OpenAI key. Quality of tool calls **[verify]**.
 
@@ -176,7 +176,7 @@ The `./pibox` maintenance command: `status`, `logs`, `restart`, `doctor` (sound,
 - The player opens local files only from the music folder and writes downloads there too. A remote playlist cannot make it open a local file.
 - A Bluetooth keyboard cannot be connected through the tool: it could type commands. An agent with a terminal is technically able to bypass this and the camera restrictions, see "this is not a sandbox".
 - Every picture taken with the `look` tool is noticeable: both LEDs and a click. A copy stays in the Hermes cache for up to 24 hours.
-- Code, not the model, decides what can be controlled in the smart home: locks, alarms and cameras are forbidden; risky and unfamiliar categories work only from `TUYA_ALLOW_RISKY` and after the word "подтверждаю" ("I confirm") in the user's next phrase. The agent cannot confirm for the user.
+- Code, not the model, decides what can be controlled in the smart home: locks, alarms and cameras are forbidden; risky and unfamiliar categories work only from `TUYA_ALLOW_RISKY` and after the word "подтверждаю" or "confirm" in the user's next phrase. The agent cannot confirm for the user.
 - `.env` has 600 permissions and is not in git. Keys are not written to the log.
 - Voice recordings are not saved to disk. Sound goes to OpenAI only after activation. The README tells the user that the voice is synthesised.
 - Web page content is untrusted. Review the permissions before connecting email and Telegram: such access combined with reading the web creates a risk of leaks through planted instructions.
