@@ -13,7 +13,7 @@ from pibox_voice.config import Config
 def parts(monkeypatch):
     """Every part is replaced; a test makes some of them fail by name."""
     class Parts:
-        closed, broken, dying = [], set(), None
+        closed, broken, dying, faults = [], set(), None, []
     parts = Parts()
 
     def closing(name):
@@ -31,14 +31,16 @@ def parts(monkeypatch):
         return run
 
     class Part:
-        def __init__(self, *args):
+        def __init__(self, *args, on_fault=None):
             self.close = closing(type(self).__name__.lower())
-
+            if on_fault:
+                on_fault(True)
 
         prepare = start = lambda self, *args: asyncio.sleep(0)
 
         def on_frame(self, frame): ...
         def on_button(self): ...
+        def on_fault(self, active): parts.faults.append(active)
         def on_camera(self, active): ...
         run, watch, watch_agent = (staticmethod(lasting(name)) for name in ("microphone", "bluetooth", "hermes"))
 
@@ -71,6 +73,7 @@ def test_service_exits_when_a_lasting_task_dies(parts, tmp_path, caplog, name):
     parts.dying = name
     assert run(tmp_path) == 1
     assert f"{name} died" in caplog.text and parts.closed == ALL
+    assert parts.faults == [True]  # the assistant hears about faults of the microphone
 
 
 def test_everything_is_closed_even_when_some_steps_fail(parts, tmp_path, caplog, monkeypatch):

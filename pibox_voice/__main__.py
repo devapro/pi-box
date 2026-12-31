@@ -63,8 +63,8 @@ async def run(config: Config) -> int:
         for number in (signal.SIGTERM, signal.SIGINT):
             asyncio.get_running_loop().add_signal_handler(number, stop.set)
         lasting = [
-            asyncio.create_task(Microphone(device, config.mic_channel, config.mic_gain_db).run(assistant.on_frame),
-                                name="microphone"),
+            asyncio.create_task(Microphone(device, config.mic_channel, config.mic_gain_db,
+                                           on_fault=assistant.on_fault).run(assistant.on_frame), name="microphone"),
             asyncio.create_task(assistant.watch_agent(), name="Hermes watch"),
             asyncio.create_task(bluetooth.watch(), name="bluetooth watch")]
         stopping = asyncio.create_task(stop.wait())
