@@ -6,6 +6,7 @@ import logging
 import signal
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
+from datetime import datetime
 
 import aiohttp
 
@@ -20,13 +21,15 @@ from .music.media import Library
 from .music.player import Player
 from .music.stations import Blacklist, Favorites
 from .music.volume import Volume
+from .reminders import Due, Reminders
 from .speech import stt, tts
 from .tools.device import DeviceTools
 from .tools.home import HomeTools
 from .tools.music import MusicTools
 from .tools.server import ToolServer
+from .tools.timers import TimerTools
 from .voice import wake
-from .voice.assistant import Assistant
+from .voice.assistant import Alert, Assistant
 
 log = logging.getLogger("pibox")
 
@@ -41,7 +44,29 @@ class Service:
     microphone: Microphone
     bluetooth: Bluetooth
     tools: ToolServer
+    reminders: Reminders
     indicator: leds.Indicator
+
+
+def phrase(due: Due) -> str:
+    """What the user hears. A task is not said: the agent gets its text."""
+    entry = due.entry
+    if due.missed:
+        name = {"timer": "таймер", "alarm": "будильник", "reminder": "напоминание"}[entry.kind]
+        return f"Время уже прошло: {name} на {datetime.fromtimestamp(entry.due):%H:%M}" + (
+            f", {entry.text}" if entry.text else "")
+    name, alone = {"timer": ("Таймер", "Время вышло"), "alarm": ("Будильник", "Будильник"),
+                   "reminder": ("Напоминаю", "")}[entry.kind]
+    return f"{name}: {entry.text}" if entry.text else alone
+
+
+def announce(assistant: Assistant, due: Due) -> None:
+    if due.entry.kind == "task":
+        assistant.perform(due.entry.text, due.done, due.wanted)
+        return
+    urgent = due.entry.kind in ("timer", "alarm") and not due.missed
+    assistant.announce(Alert(phrase(due), urgent=urgent, times=0 if urgent else 2, later=due.missed,
+                             on_end=due.done, wanted=due.wanted))
 
 
 def build(config: Config, http: aiohttp.ClientSession) -> Service:
@@ -57,16 +82,19 @@ def build(config: Config, http: aiohttp.ClientSession) -> Service:
     transcriber = stt.create(config, http)
     assistant = Assistant(config, detector, transcriber, HermesClient(config, http, lambda: tools.prompts),
                           tts.create(config, http), speaker, player, watchers=[indicator])
+    reminders = Reminders(memory, lambda due: announce(assistant, due))
     blacklist = Blacklist(memory)
     groups = [MusicTools(player, Library(config.path(config.music_dir), http, blacklist), Favorites(memory), blacklist,
                          volume, bluetooth),
-              DeviceTools(volume, bluetooth, camera.Camera(config.camera_rotation), assistant.on_camera)]
+              DeviceTools(volume, bluetooth, camera.Camera(config.camera_rotation), assistant.on_camera),
+              TimerTools(reminders, lambda: assistant.conversing)]
     if config.tuya_api_key:
         groups.append(HomeTools(Home(http, config.tuya_url, config.tuya_api_key, config.tuya_allow_risky,
                                      lambda: assistant.heard)))
     tools = ToolServer(config.hermes_key, groups)
     microphone = Microphone(device, config.mic_channel, config.mic_gain_db, on_fault=assistant.on_fault)
-    return Service(device, detector.phrase, transcriber, assistant, microphone, bluetooth, tools, indicator)
+    return Service(device, detector.phrase, transcriber, assistant, microphone, bluetooth, tools, reminders,
+                   indicator)
 
 
 async def run(config: Config) -> int:
@@ -88,7 +116,8 @@ async def serve(config: Config, service: Service) -> int:
         asyncio.get_running_loop().add_signal_handler(number, stop.set)
     lasting = [asyncio.create_task(service.microphone.run(assistant.on_frame), name="microphone"),
                asyncio.create_task(assistant.watch_agent(), name="Hermes watch"),
-               asyncio.create_task(bluetooth.watch(), name="bluetooth watch")]
+               asyncio.create_task(bluetooth.watch(), name="bluetooth watch"),
+               asyncio.create_task(service.reminders.run(), name="reminders")]
     stopping = asyncio.create_task(stop.wait())
     log.info("ready: device %s, wake word %r, recognition %s, speech engine %s", service.device, service.phrase,
              config.stt_provider, config.tts_engine)

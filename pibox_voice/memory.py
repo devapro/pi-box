@@ -1,4 +1,4 @@
-"""What was changed by voice and must survive a restart: the volume, the Bluetooth speaker, favourite and unwanted stations."""
+"""What was set by voice and must survive a restart: volume, Bluetooth speaker, lists of stations, reminders."""
 from __future__ import annotations
 
 import json

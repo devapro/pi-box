@@ -80,6 +80,7 @@ class World(test_assistant.World):
         self.tts = self.box._tts = Speech()
         self.player = self.box._player = Player(self.speaker, 50)
         self.ended = []
+        self.box._agent_answers = True  # as after the first check by watch_agent()
 
     def alert(self, text="Таймер", **options):
         alert = Alert(text, on_end=lambda: self.ended.append(text), **options)
@@ -146,7 +147,7 @@ async def test_repeats():
     started = now()
     world.alert(urgent=True, times=0)
     await world.state(State.IDLE)
-    assert 290 < now() - started <= 303
+    assert 290 < max(when for when, _ in world.speaker.sounds) - started <= 301
     assert world.speaker.count(TONE_ALERT) == world.speaker.count(WORDS) > 30
     assert world.tts.texts == ["Напоминание", "Таймер"]  # the words are synthesized once
     assert world.ended == ["Напоминание", "Таймер"]
@@ -254,6 +255,55 @@ async def test_button_dismisses_only_the_current_alert():
     world.box.on_button()
     world.box.on_button()  # in a conversation it still means silence
     assert not world.player.active
+
+
+@scenario
+async def test_urgent_alerts_take_turns():
+    world = World()
+    world.alert("a", urgent=True, times=0)
+    await asyncio.sleep(100)
+    world.alert("b", urgent=True, times=0)
+    asked = now()
+    await world.until(lambda: "b" in world.tts.texts)
+    assert now() - asked < 10  # not after five minutes
+    said, sound = [], world.box._sound
+
+    async def spy(alert):
+        said.append((alert.text, now()))
+        return await sound(alert)
+    world.box._sound = spy
+    await world.until(lambda: "a" in world.ended)
+    assert now() == pytest.approx(300, abs=15)
+    assert [text for text, _ in said[:4]] in (["a", "b"] * 2, ["b", "a"] * 2)
+    await world.state(State.IDLE)
+    assert world.ended == ["a", "b"] and now() == pytest.approx(400, abs=15)
+    assert max(when for _, when in said) - asked < 310 and world.tts.texts == ["a", "b"]
+
+
+@scenario
+async def test_one_of_several_is_dismissed():
+    world = World()
+    world.alert("a", urgent=True, times=0)
+    world.alert("b", urgent=True, times=0)
+    await world.until(lambda: "b" in world.tts.texts)
+    await world.pause()
+    world.box.on_button()  # the pause after "b" belongs to it
+    assert world.ended == ["b"] and world.box.state is State.ALERTING
+    await asyncio.sleep(60)
+    await world.pause()
+    world.box.on_button()
+    assert world.ended == ["b", "a"] and world.box.state is State.IDLE
+
+
+@scenario
+async def test_urgent_alert_cuts_in_between_the_repeats_of_a_reminder():
+    world = World()
+    world.alert("чай", times=2)
+    await world.pause()
+    world.alert("таймер", urgent=True, times=2)
+    await world.state(State.IDLE)
+    assert world.tts.texts == ["чай", "таймер"] and world.ended == ["таймер", "чай"]
+    assert world.speaker.count(TONE_ALERT) == 4
 
 
 @scenario
@@ -439,6 +489,63 @@ async def test_scheduled_task_waits_for_idle():
     await world.until(lambda: len(world.agent.asked) == 2)
     assert world.agent.asked[1][0] == "Погода" and not world.speaker.count(TONE_WAIT)
     await world.box.close()
+
+
+@scenario
+async def test_scheduled_task_waits_for_hermes_to_start():
+    world = World()
+    world.box._agent_answers, world.agent.down = False, True
+    world.box.perform("Погода", lambda: world.ended.append("task"))  # before the first check of Hermes
+    watching = asyncio.create_task(world.box.watch_agent())
+    await asyncio.sleep(120)
+    assert world.box.state is State.IDLE and not world.agent.asked and not world.speaker.sounds
+    world.alert()  # does not wait with it
+    await world.state(State.IDLE)
+    assert world.ended == ["Таймер"]
+    world.agent.down = False
+    await world.until(lambda: "task" in world.ended)
+    assert len(world.agent.asked) == 1 and now() < 140 and not world.box.status.error
+    await asyncio.sleep(1000)
+    assert len(world.agent.asked) == 1
+    watching.cancel()
+
+
+@scenario
+async def test_scheduled_task_gives_up_waiting_for_hermes():
+    world = World()
+    world.box._agent_answers, world.agent.down = False, True
+    world.agent.deltas, world.agent.error = [], AgentUnavailable("x")
+    watching = asyncio.create_task(world.box.watch_agent())
+    world.box.perform("Погода", lambda: world.ended.append("task"))
+    await asyncio.sleep(599)
+    assert not world.speaker.sounds and not world.ended
+    await asyncio.sleep(1000)
+    assert len(world.speaker.sounds) == 1 and spoke_an_error(world) and world.ended == ["task"]
+    watching.cancel()
+
+
+@scenario
+async def test_only_the_users_own_question_is_a_conversation():
+    world = World()
+    seen = []
+    ask = world.agent.ask
+
+    def spy(text, session_id):
+        seen.append(world.box.conversing)
+        return ask(text, session_id)
+    world.agent.ask = spy
+    assert not world.box.conversing
+    world.box.on_button()
+    await world.say()
+    await world.state(State.SPEAKING)
+    assert world.box.conversing
+    await world.say(2, b"")
+    await world.state(State.IDLE)
+    world.box.perform("Погода")
+    await world.state(State.SPEAKING)
+    assert not world.box.conversing
+    await world.state(State.IDLE)
+    assert seen == [True, False]
 
 
 @scenario

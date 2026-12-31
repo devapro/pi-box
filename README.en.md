@@ -160,6 +160,22 @@ If the speaker is turned off or goes out of range, the sound returns to the ampl
 
 The assistant remembers a conversation for 15 minutes, then starts a new one. It writes important things to long-term memory by itself.
 
+### Timers, alarms and reminders
+
+- "Set a timer for ten minutes", "Time three minutes for the tea": a countdown of up to a year.
+- "Wake me up at seven", "An alarm at seven thirty on weekdays": once, on a given day or by days of the week.
+- "Remind me tomorrow at nine to call mum".
+- "Tell me the weather every morning at eight" is a task: at that time the assistant finds out by itself and says the answer.
+- "Which timers are set?", "Cancel the second one", "Cancel all reminders".
+
+A timer and an alarm ring for up to 5 minutes, a reminder is said twice. The button turns off what is sounding, and the music goes on. Or say "Hey Jarvis" in a pause and then "snooze for five minutes". If several ring at once, they take turns, and the button and the wake word dismiss the one that sounded last. In the middle of a conversation a timer waits for the end of the answer, but at most 20 seconds. The volume of alerts is never below 50. The words added to your text, such as "Напоминаю" (I remind you), are in Russian.
+
+- Up to 30 entries in all, at most 5 of them tasks, with a text of up to 300 characters. They can be set only by voice, in a conversation.
+- The entries are kept on the board and survive a restart. If there was no power at the right moment, what is at most an hour late sounds right after power-on. An older one-off entry is said after the next conversation, so as not to wake you at night; repeating ones and tasks are skipped until their next time.
+- The board has no clock of its own and learns the time from the network. Without a network, alarms begin to work 10 minutes after power-on, by whatever time the board has. Ordinary timers work at once.
+- Right after power-on a task waits up to 10 minutes for Hermes to start.
+- Check the time zone: `./pibox doctor` shows it. To change it: `sudo timedatectl set-timezone Europe/Berlin`, then `./pibox restart`.
+
 ### Tuya / Smart Life smart home
 
 The assistant controls devices from the Smart Life or Tuya Smart app: "turn off the kitchen light", "make the chandelier brighter", "set the air conditioner to twenty-two", "what is the temperature in the bedroom?".
@@ -329,9 +345,9 @@ In both cases:
 | `./pibox status` | state of the services and memory |
 | `./pibox logs` | log of the voice service; `./pibox logs hermes` for the agent, `./pibox logs dashboard` for the dashboard |
 | `./pibox restart` | apply `.env` and restart |
-| `./pibox doctor` | check the microphone, keys, Hermes, camera, Bluetooth, smart home and memory |
+| `./pibox doctor` | check the microphone, keys, Hermes, clock, camera, Bluetooth, smart home and memory |
 | `./pibox test-audio` | check the speaker and microphone |
-| `./pibox test-leds` | turn on the LEDs one by one and show both kinds of blinking |
+| `./pibox test-leds` | turn on the LEDs one by one and show every kind of blinking |
 | `./pibox dashboard` | open the Hermes dashboard or show its network addresses |
 | `./pibox say "text"` | speak the text |
 | `./pibox ask "question"` | ask without the microphone |
@@ -356,6 +372,7 @@ In both cases:
 | Says «Помощник сейчас не отвечает» (the assistant is not responding) | `./pibox logs hermes`. Hermes does not start immediately after power-on: both LEDs blink until it is ready |
 | Hermes did not install | `.state/hermes-install.log`, then `./install.sh` again |
 | Music does not start | `./pibox logs`; `ffmpeg` must be installed, `./pibox doctor` checks this. The `ask`, `say` and `doctor` commands stop the service and the music while they run, so music cannot be started with `./pibox ask` |
+| An alarm rings at the wrong time or cannot be set | `./pibox doctor`: the time zone and whether the clock is synchronised |
 | Camera not found | `rpicam-still --list-cameras`; with the power off, reseat the cable: contacts facing HDMI |
 | The assistant does not see the picture | the model in `LLM_MODEL` must accept images |
 | The speaker is not found | pairing mode; the speaker must not be connected to a phone; `rfkill list` |
@@ -372,6 +389,7 @@ In both cases:
 - Smart home commands and the device list pass through the Tuya cloud, and the model also sees device names and states. A leaked `TUYA_API_KEY` gives control of the home, pictures from Tuya cameras and the coordinates of the home. The key is kept only in `.env`, which the Hermes service cannot read.
 - The agent runs commands as your user, without being able to get sudo. Commands that Hermes considers dangerous are rejected automatically. This is a filter, not a sandbox: do not keep anything valuable on this board.
 - A web page may contain harmful instructions for the agent. Before connecting email, Telegram or other services, read [section 9 of the specification](docs/SPEC.en.md#9-security).
+- Timers, reminders and tasks are accepted only during your conversation with the assistant: a page read on a schedule cannot set them. This does not protect from instructions on a page that it reads during the conversation itself.
 - Do not run `hermes update`: the version is pinned, updates go through `./pibox update`.
 - The Hermes API is reachable only from the board itself and is protected by a random key.
 - The model key is stored in `.env` and `~/.hermes/.env` with 600 permissions. The agent runs as the same user and is technically able to read the second file, so a spending limit in your account is a must.

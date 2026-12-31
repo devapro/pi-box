@@ -4,7 +4,7 @@ from __future__ import annotations
 import asyncio
 import json
 
-from aiohttp import web
+from aiohttp import ClientSession, web
 
 KEY = "hermes-test-key"
 
@@ -21,6 +21,9 @@ class FakeHermes:
         self.runs: list[dict] = []
         self.stopped: list[str] = []
         self.approvals: list[dict] = []
+        self.tools_url = ""  # the MCP server of the voice service
+        self.calls: list[tuple[str, dict]] = []  # tools that the model uses in the next run before it answers
+        self.results: list[tuple[bool, object]] = []  # for each call: is it an error, and what it says
         self._stop = asyncio.Event()
 
     def app(self) -> web.Application:
@@ -36,6 +39,14 @@ class FakeHermes:
         app.router.add_post("/v1/runs/{id}/stop", self.stop)
         app.router.add_post("/v1/runs/{id}/approval", self.approve)
         return app
+
+    async def call(self, name, arguments):
+        body = {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": name, "arguments": arguments}}
+        async with ClientSession() as http, http.post(self.tools_url, json=body,
+                                                      headers={"Authorization": f"Bearer {KEY}"}) as response:
+            result = (await response.json())["result"]
+        said = result["content"][0]["text"]
+        self.results.append((result["isError"], said if result["isError"] else json.loads(said)))
 
     async def capabilities(self, request):
         return web.json_response({"features": {"run_submission": True, "run_stop": True}})
@@ -68,6 +79,9 @@ class FakeHermes:
         while self.hung and not self._stop.is_set():
             await response.write(b": keepalive\n\n")
             await asyncio.sleep(0.05)
+        calls, self.calls = self.calls, []
+        for name, arguments in calls:
+            await self.call(name, arguments)
         for delta in self.answer:
             try:
                 await asyncio.wait_for(self._stop.wait(), self.delay)

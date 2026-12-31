@@ -112,7 +112,8 @@ async def test_leds(config: Config) -> int:
             print(f"Горит «{title}», GPIO{gpio}")
             lamps.show(name)
             await asyncio.sleep(3)
-    for title, pattern in (("Hermes ещё не готов", leds.NOT_READY), ("ошибка", leds.ERROR)):
+    for title, pattern in (("Hermes ещё не готов", leds.NOT_READY), ("ошибка", leds.ERROR),
+                           ("таймер или напоминание", leds.ALERT)):
         print(f"Мигание «{title}»")
         with contextlib.suppress(TimeoutError):
             await asyncio.wait_for(leds.blink(lamps, pattern), 3)

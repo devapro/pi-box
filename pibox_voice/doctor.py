@@ -4,6 +4,8 @@ from __future__ import annotations
 import shutil
 import time
 import wave
+from datetime import datetime
+from pathlib import Path
 
 import aiohttp
 
@@ -17,6 +19,7 @@ from .errors import CONNECTION_ERRORS, KeyRejected, NetworkError, ToolError, Voi
 from .home import Home
 from .memory import Memory
 from .pcm import MIC_RATE, decibels, resample
+from .reminders import Clock
 from .speech import stt, tts
 from .voice import wake
 from .voice.assistant import ASSETS
@@ -98,6 +101,16 @@ async def check_local_stt(config: Config, report) -> None:
         await transcriber.close()
 
 
+def check_clock() -> None:
+    """Only for information: without a network the clock may be right as well."""
+    zone = str(Path("/etc/localtime").resolve()).partition("zoneinfo/")[2] or time.tzname[0]
+    print(f"✓ время: {datetime.now():%d.%m.%Y %H:%M}, часовой пояс {zone}. Другой пояс: "
+          "sudo timedatectl set-timezone Europe/Moscow, затем ./pibox restart")
+    print("✓ часы сверены по сети" if Clock().synchronized() else
+          "– часы не сверены по сети: будильники начнут работать через 10 минут после включения. "
+          "Проверьте: timedatectl")
+
+
 async def doctor(config: Config, with_audio: bool) -> int:
     failures = 0
 
@@ -121,6 +134,7 @@ async def doctor(config: Config, with_audio: bool) -> int:
     await check_local_stt(config, report)
     report(bool(shutil.which("ffmpeg")), "музыка и радио: ffmpeg установлен",
            "музыка и радио: нет ffmpeg, запустите ./install.sh")
+    check_clock()
     # Both are optional, so they are reported but do not count as failures.
     try:
         print(f"✓ камера: {await camera.Camera().detect()}")

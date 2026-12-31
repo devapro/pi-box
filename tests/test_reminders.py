@@ -76,7 +76,7 @@ async def test_countdown_rings_on_time_and_is_removed(tmp_path):
     assert (entry.number, entry.text) == (1, "паста")
     await asyncio.sleep(1000)
     assert box.times == [310] and not box.rang[0][1].missed
-    assert box.reminders.list() == [] and box.reminders.recent() == [entry]
+    assert box.reminders.list() == [] and box.reminders.recent() == [(700, entry)]
     assert json.loads((tmp_path / "memory.json").read_text())["reminders"] == [[], None]
 
 
