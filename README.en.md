@@ -182,6 +182,7 @@ All settings are in `.env`, each with an explanation (in Russian). Only the key 
 | `LLM_MODEL` | `gpt-6-luna` | the model that thinks |
 | `LLM_REASONING` | `low` | how much to think: `none`, `minimal`, `low`, `medium`, `high` |
 | `STT_PROVIDER` | `openai` | who recognises speech: `openai` or `openrouter` |
+| `STT_LANGUAGES` | empty | languages you speak, for example `ru,en`; empty means any |
 | `TTS_ENGINE` | `openai` | voice: `openai`, `openrouter`, `yandex` or the local `piper` |
 | `TTS_VOICE` | `marin` | OpenAI voice |
 | `YANDEX_TTS_VOICE`, `YANDEX_TTS_ROLE`, `YANDEX_TTS_SPEED` | `marina`, empty, `1.0` | Yandex voice, intonation and speed |
@@ -221,7 +222,9 @@ A cloud service turns the recorded question into text; `STT_PROVIDER` selects it
 | `openai` (default) | `OPENAI_API_KEY` | `STT_MODEL`, `gpt-transcribe` by default |
 | `openrouter` | `OPENROUTER_API_KEY` | the same `STT_MODEL`; `openai/` is added to a name without "/" |
 
-The service detects the language from the recording. As a hint it gets the assistant's name and the main language. The language of a very short phrase may be detected wrongly; if so, repeat the question in a few more words.
+The service detects the language from the recording. As a hint it gets the assistant's name and the main language.
+
+The language of a very short phrase may be detected wrongly. If so, list the languages you speak in `STT_LANGUAGES`, for example `ru,en`. This is a hint: `gpt-transcribe` at OpenAI gets the whole list in a separate field. OpenRouter and older models accept only one language in such a field, so several languages are sent to them as text and help less.
 
 ### Voice
 

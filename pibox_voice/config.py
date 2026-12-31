@@ -65,6 +65,10 @@ def language(value: str) -> str:
     return value.lower()
 
 
+def languages(value: str) -> tuple[str, ...]:
+    return tuple(dict.fromkeys(language(code.strip()) for code in value.split(",") if code.strip()))
+
+
 def openrouter_model(name: str) -> str:
     """OpenRouter names models vendor/model; a bare name is an OpenAI one."""
     return name if "/" in name else f"openai/{name}"
@@ -86,6 +90,7 @@ class Config:
     llm_model: str = setting("LLM_MODEL", "gpt-6-luna")
     stt_provider: str = setting("STT_PROVIDER", "openai", choice("openai", "openrouter"))
     stt_model: str = setting("STT_MODEL", "gpt-transcribe")
+    stt_languages: tuple[str, ...] = setting("STT_LANGUAGES", (), languages)
     tts_engine: str = setting("TTS_ENGINE", "openai", choice("openai", "openrouter", "yandex", "piper"))
     tts_model: str = setting("TTS_MODEL", "gpt-realtime-2.1-mini")
     tts_voice: str = setting("TTS_VOICE", "marin")

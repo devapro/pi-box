@@ -82,7 +82,10 @@ class FakeOpenAI:
             return self._error(401, "invalid_api_key")
         if self.transcription_status != 200:
             return self._error(self.transcription_status, "insufficient_quota")
-        form = {key: value for key, value in (await request.post()).items()}
+        posted = await request.post()
+        form = dict(posted.items())
+        if "languages[]" in posted:
+            form["languages[]"] = posted.getall("languages[]")
         form["file"] = form["file"].file.read()
         self.forms.append(form)
         return web.json_response({"text": self.transcript, "languages": [{"code": "ru"}]})

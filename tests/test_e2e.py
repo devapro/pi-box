@@ -127,6 +127,21 @@ def test_wake_word_to_spoken_answer(bench):
     assert max(bench.loud_seconds()) == pytest.approx(1.8, abs=0.15)  # three sentences of 0.6 s
 
 
+@pytest.mark.parametrize("provider, expected, fields", [
+    ("openai", ("ru", "en"), {"languages[]": ["ru", "en"]}),
+    ("openrouter", ("ru", "en"), {}),
+    ("openrouter", ("ru",), {"language": "ru"})])
+def test_expected_languages_are_sent(bench, provider, expected, fields):
+    async def scenario():
+        async with bench.running(stt_provider=provider, openrouter_api_key=fake_openai.ROUTER_KEY,
+                                 stt_languages=expected) as box:
+            await box._stt.transcribe(bytes(3200))
+    asyncio.run(scenario())
+    form = bench.openai.forms[0]
+    assert {key: form[key] for key in ("language", "languages[]") if key in form} == fields
+    assert f"возможные языки: {', '.join(expected)}." in form["prompt"]
+
+
 OPENROUTER = {"openai_api_key": "", "openrouter_api_key": fake_openai.ROUTER_KEY, "llm_provider": "openrouter",
               "stt_provider": "openrouter", "tts_engine": "openrouter"}
 

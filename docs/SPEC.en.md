@@ -108,7 +108,7 @@ Music plays only in IDLE. Leaving it for any reason stops the music and releases
 
 **End of speech.** `pymicro-vad`, without torch.
 
-**STT.** Interface `transcribe(pcm) -> str`. Provider: `STT_PROVIDER`, cloud only. The request does not set a language, the service detects it from the recording; the hint contains the agent's name and the main language. Accuracy on short phrases **[verify]**. Recordings that are too short and empty results are not sent to Hermes.
+**STT.** Interface `transcribe(pcm) -> str`. Provider: `STT_PROVIDER`, cloud only. The service detects the language from the recording; the hint contains the agent's name and the main language. Expected languages can be listed in `STT_LANGUAGES`: `gpt-transcribe` gets the list in `languages[]`, others get one language in `language`, or several only in the hint text. Accuracy on short phrases **[verify]**. Recordings that are too short and empty results are not sent to Hermes.
 
 **Hermes.** The API is only on 127.0.0.1, the installer generates the key. Runs are started through the Runs API: it has an event stream and a server-side stop (`POST /v1/runs/{id}/stop`). Provider `openai-api`, tools: web, terminal, files, skills, tasks, memory, schedule. Update only through `./pibox update`: the `hermes update` command would break the pinned version. The instruction for voice: answer in the language of the question, or in `AGENT_LANGUAGE` if it is unclear, briefly, without markdown, links or tables, and write numbers so that they are easy to read aloud.
 
@@ -146,7 +146,7 @@ Everything except the OS was measured on x86_64 in a container; on the Pi **[ver
 
 ## 7. Settings (`.env`)
 
-A key is required for every cloud in use: `OPENAI_API_KEY`, `OPENROUTER_API_KEY`, `YANDEX_API_KEY` (voice only). The cloud is chosen separately for the model, recognition and voice: `LLM_PROVIDER`, `STT_PROVIDER`, `TTS_ENGINE`. Everything else has working defaults and a comment in Russian: `AGENT_LANGUAGE`, the LLM, STT and TTS models and the voice, the wake word engine and sensitivity, `FOLLOWUP_SECONDS`, `SESSION_IDLE_MINUTES`, `MIC_CHANNEL`, microphone gain, volume, `MUSIC_VOLUME`, `CAMERA_ROTATION`, `BUTTON_GPIO`, `LED_LISTEN_GPIO`, `LED_THINK_GPIO`, `TUYA_API_KEY`, `TUYA_BASE_URL`, `TUYA_ALLOW_RISKY`, `DASHBOARD_ACCESS` and `DASHBOARD_PASSWORD`, `BROWSER_ENGINE`, an optional search key, the answer size limit.
+A key is required for every cloud in use: `OPENAI_API_KEY`, `OPENROUTER_API_KEY`, `YANDEX_API_KEY` (voice only). The cloud is chosen separately for the model, recognition and voice: `LLM_PROVIDER`, `STT_PROVIDER`, `TTS_ENGINE`. Everything else has working defaults and a comment in Russian: `AGENT_LANGUAGE`, `STT_LANGUAGES`, the LLM, STT and TTS models and the voice, the wake word engine and sensitivity, `FOLLOWUP_SECONDS`, `SESSION_IDLE_MINUTES`, `MIC_CHANNEL`, microphone gain, volume, `MUSIC_VOLUME`, `CAMERA_ROTATION`, `BUTTON_GPIO`, `LED_LISTEN_GPIO`, `LED_THINK_GPIO`, `TUYA_API_KEY`, `TUYA_BASE_URL`, `TUYA_ALLOW_RISKY`, `DASHBOARD_ACCESS` and `DASHBOARD_PASSWORD`, `BROWSER_ENGINE`, an optional search key, the answer size limit.
 
 The default LLM is `gpt-6-luna` ($0.10 / $0.50 per 1M tokens): inexpensive and present in the Hermes model list for an OpenAI key. Quality of tool calls **[verify]**.
 
