@@ -16,6 +16,7 @@ from .errors import VoiceError
 from .leds import LISTEN, THINK, Leds
 from .player import Player
 from .recorder import Recorder
+from .stt import Transcriber
 from .text import SentenceSplitter, cut_notice
 from .tts import RATE, Synthesizer
 from .wake import WakeWord
@@ -36,10 +37,6 @@ class State(Enum):
     LISTENING = "listening"
     THINKING = "thinking"
     SPEAKING = "speaking"
-
-
-class Transcriber(Protocol):
-    async def transcribe(self, pcm: bytes) -> str: ...
 
 
 class Agent(Protocol):

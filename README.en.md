@@ -6,7 +6,7 @@ A voice assistant on a Raspberry Pi 4 (2 GB). Say "Hey Jarvis" or press a button
 
 > **The assistant answers in the language of the question.** The main language is Russian by default; set `AGENT_LANGUAGE=en` for English, see [Language](#language). Recorded error messages, `.env` comments and the output of the commands are in Russian only.
 
-The thinking is done by [Hermes Agent](https://github.com/NousResearch/hermes-agent) with a cloud model from OpenAI or [OpenRouter](https://openrouter.ai): it searches the web, opens pages, remembers what matters and can work with files. The same providers recognise and synthesise speech; the voice can also come from Yandex SpeechKit or from Piper on the board itself: [compare the options](#voice). The wake word is detected on the board.
+The thinking is done by [Hermes Agent](https://github.com/NousResearch/hermes-agent) with a cloud model from OpenAI or [OpenRouter](https://openrouter.ai): it searches the web, opens pages, remembers what matters and can work with files. The same providers recognise and synthesise speech; the voice can also come from Yandex SpeechKit or from Piper on the board itself ([compare](#voice)), and the board can recognise speech by itself too ([options](#speech-recognition)). The wake word is detected on the board.
 
 > **The assistant's voice is computer generated**, it is not a real person.
 
@@ -181,7 +181,8 @@ All settings are in `.env`, each with an explanation (in Russian). Only the key 
 | `LLM_PROVIDER` | `openai` | where the model comes from: `openai` or `openrouter` |
 | `LLM_MODEL` | `gpt-6-luna` | the model that thinks |
 | `LLM_REASONING` | `low` | how much to think: `none`, `minimal`, `low`, `medium`, `high` |
-| `STT_PROVIDER` | `openai` | who recognises speech: `openai` or `openrouter` |
+| `STT_PROVIDER` | `openai` | who recognises speech: `openai`, `openrouter` or the local `tinyasr` and `gigaam` |
+| `STT_FALLBACK` | `tinyasr` | local replacement when the cloud fails: `tinyasr`, `gigaam` or `none` |
 | `STT_LANGUAGES` | empty | languages you speak, for example `ru,en`; empty means any |
 | `TTS_ENGINE` | `openai` | voice: `openai`, `openrouter`, `yandex` or the local `piper` |
 | `TTS_VOICE` | `marin` | OpenAI voice |
@@ -203,7 +204,7 @@ All settings are in `.env`, each with an explanation (in Russian). Only the key 
 | `BROWSER_ENGINE` | `lightpanda` | browser for complex pages, or `none` |
 | `SEARCH_PROVIDER`, `SEARCH_API_KEY` | empty | your own search key instead of the free mode |
 
-The rest are listed in [.env.example](.env.example). After changing `WAKE_ENGINE`, `TTS_ENGINE`, `INSTALL_PIPER` or `BROWSER_ENGINE`, run `./install.sh`: it downloads what is needed.
+The rest are listed in [.env.example](.env.example). After changing `STT_PROVIDER`, `STT_FALLBACK`, `WAKE_ENGINE`, `TTS_ENGINE`, `INSTALL_PIPER` or `BROWSER_ENGINE`, run `./install.sh`: it downloads what is needed.
 
 ### Language
 
@@ -215,16 +216,22 @@ The assistant answers in the language of the question. You can also ask for one:
 
 ### Speech recognition
 
-A cloud service turns the recorded question into text; `STT_PROVIDER` selects it. There is no local recognition: only the wake word and the end of a phrase are detected on the board.
+The engine in `STT_PROVIDER` turns the recorded question into text:
 
-| `STT_PROVIDER` | Key | Model |
+| `STT_PROVIDER` | What it needs | Model |
 |---|---|---|
 | `openai` (default) | `OPENAI_API_KEY` | `STT_MODEL`, `gpt-transcribe` by default |
 | `openrouter` | `OPENROUTER_API_KEY` | the same `STT_MODEL`; `openai/` is added to a name without "/" |
+| `tinyasr` | nothing: runs on the board, ~100–190 MB of memory | [TinyASR](https://github.com/dkaraush/tinyasr) by Telegram: Russian, English, Ukrainian |
+| `gigaam` | nothing: runs on the board, ~350–470 MB of memory | [GigaAM-v4](https://github.com/salute-developers/GigaAM) by Sber: Russian and English, more accurate than TinyASR |
+
+- **Fallback recognition.** If the cloud fails, the local model in `STT_FALLBACK` recognises the question. It is started for that phrase only and returns its memory at once. The assistant still thinks in the cloud, so it cannot answer with no internet at all.
+- **Local as the main engine.** Set `STT_PROVIDER=tinyasr` or `gigaam`: voice recordings do not leave the board, and the model stays in memory.
+- Only the selected model is downloaded: 37 MB for TinyASR, 250 MB for GigaAM. After a change run `./install.sh`, then `./pibox doctor`: it recognises a sample phrase and shows how long that took on your board.
 
 The service detects the language from the recording. As a hint it gets the assistant's name and the main language.
 
-The language of a very short phrase may be detected wrongly. If so, list the languages you speak in `STT_LANGUAGES`, for example `ru,en`. This is a hint: `gpt-transcribe` at OpenAI gets the whole list in a separate field. OpenRouter and older models accept only one language in such a field, so several languages are sent to them as text and help less.
+The language of a very short phrase may be detected wrongly. If so, list the languages you speak in `STT_LANGUAGES`, for example `ru,en`. This is a hint: `gpt-transcribe` at OpenAI gets the whole list in a separate field. OpenRouter and older models accept only one language in such a field, so several languages are sent to them as text and help less. TinyASR picks a language from this list (if it is empty, from the main one, Russian and English) and takes the main one when in doubt. If you speak only one language, set it: that is more reliable. GigaAM tells Russian from English by itself.
 
 ### Voice
 
@@ -383,4 +390,6 @@ uvx --from shellcheck-py shellcheck install.sh pibox deploy/*.sh
 
 `deploy/hermes-dashboard.tar.gz` is the web interface of [Hermes Agent](https://github.com/NousResearch/hermes-agent) v1.1.0 (MIT), built by `deploy/build-dashboard.sh` without changes.
 
-The installer downloads the rest, and each component has its own licence: FFmpeg from Debian (GPL), Hermes Agent (MIT), Lightpanda (AGPL-3.0), Piper (GPL-3.0), pymicro-wakeword and the "Hey Jarvis" model (Apache-2.0), Vosk and its model (Apache-2.0).
+`deploy/tinyasr/` is the [TinyASR](https://github.com/dkaraush/tinyasr) library (Apache-2.0, the licence text is next to it), built by `deploy/build-tinyasr.sh` without changes.
+
+The installer downloads the rest, and each component has its own licence: FFmpeg from Debian (GPL), Hermes Agent (MIT), Lightpanda (AGPL-3.0), Piper (GPL-3.0), pymicro-wakeword and the "Hey Jarvis" model (Apache-2.0), Vosk and its model (Apache-2.0), the models of TinyASR (Apache-2.0) and Silero VAD (MIT), sherpa-onnx (Apache-2.0), GigaAM-v4 (MIT).

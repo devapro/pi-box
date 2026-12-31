@@ -16,6 +16,19 @@ LIGHTPANDA_SHA256_X86_64="72b2d02b9deddbd168e9aef5ee57636fd016585413d26f6d5846d4
 PIPER_URL="https://huggingface.co/rhasspy/piper-voices/resolve/97f2183611472245675bc257b5849a85ad0e853e/ru/ru_RU/dmitri/medium"
 PIPER_SHA256="9ed9941bac7373f2ec1be36627e0e71a349a59ca5522d4363fd50701db05193a"
 PIPER_JSON_SHA256="c3741c9c1558fc38e902fd80d39155c32a7d019d7d17e3a43eac66b7bd3fbe09"
+TINYASR_URL="https://huggingface.co/TelegramMessenger/TinyASR/resolve/0b8ad96c026b90e3d47e20fa2b3d7b0c87a68239/models"
+TINYASR_FILES=( # name, SHA256 of the archive, SHA256 of the unpacked file
+    "en-ru-uk.tzf 5215d4e6c90b9c119f1267862d83833ba5b6ea9c28c5df4ebefe4265e26f2f53 78ab8bfdf294829dcc804ec9403283bb9ce4e69483ea59812c49ea5934b7ee69"
+    "silero_vad.onnx 4f4fd094f7d05a852d037c5c190c91fd2c0b87047f4f788da63ad7322e7fbc13 f6f4407b41e05e277e7f5cfd9b9ae957b1dfe763c6076a934734c0b448e09b31"
+    "tinylid.bin 40237963d6012b31ac8a62a3efe887f0a1a1a07ed6dd99bf0b3e48b739029876 fd4535843d26625a3267b5ca269e145007c62188da718672930bb409653e64bc"
+)
+GIGAAM_URL="https://huggingface.co/csukuangfj/sherpa-onnx-nemo-transducer-punct-giga-am-v4-ru-en-2026-11-28/resolve/963201ca6ea635f0c37efa8b1d1ab62f9b47cdb1"
+GIGAAM_FILES=( # name, SHA256
+    "encoder.int8.onnx fb46dc31e87e4984dae9a2505dceb2cb9bf7b45dc12992dd09425dc0a773ce9d"
+    "decoder.onnx af4b2b18119edd8886f7f1707e425fdf6d33b04fecee10694946c097b75073d2"
+    "joiner.onnx 5dd00da87105cefba92ee239a04d6e1fdb8b22c3e8240223aa435da732828aee"
+    "tokens.txt 4af4f59269ff664ea6a55838b12fa0cb5e07bd5e019202b4d38b3fbc9275e923"
+)
 VOSK_MODEL="vosk-model-small-ru-0.22"
 VOSK_SHA256="961d5ff98a17f4aa6de69864d0aa71fa5bac682301d2b5d17a3f24c5c99a46d4"
 
@@ -109,6 +122,36 @@ pip_install() {
         --only-binary=:all: --require-hashes "$@" || die "не удалось установить пакеты Python"
 }
 
+# The local engine in use: STT_PROVIDER itself, or STT_FALLBACK next to a cloud one. The other is not downloaded.
+install_local_stt() {
+    local engine name sum unpacked target
+    engine="$(env_get STT_PROVIDER openai | tr '[:upper:]' '[:lower:]')"
+    case "$engine" in tinyasr | gigaam) ;; *) engine="$(env_get STT_FALLBACK tinyasr | tr '[:upper:]' '[:lower:]')" ;; esac
+    case "$engine" in
+        tinyasr)
+            info "Локальное распознавание речи TinyASR"
+            for name in "${TINYASR_FILES[@]}"; do
+                read -r name sum unpacked <<< "$name"
+                target="$ROOT/models/tinyasr/$name"
+                if [ -f "$target" ] && echo "$unpacked  $target" | sha256sum --check --status; then continue; fi
+                fetch "$TINYASR_URL/$name.gz" "$sum" "$STATE_DIR/$name.gz"
+                mkdir -p "$ROOT/models/tinyasr"
+                gunzip -c "$STATE_DIR/$name.gz" > "$target.part"
+                mv "$target.part" "$target"
+                rm -f "${STATE_DIR:?}/$name.gz"
+            done
+            ;;
+        gigaam)
+            info "Локальное распознавание речи GigaAM-v4"
+            pip_install -r "$ROOT/requirements-gigaam.txt"
+            for name in "${GIGAAM_FILES[@]}"; do
+                read -r name sum <<< "$name"
+                fetch "$GIGAAM_URL/$name" "$sum" "$ROOT/models/gigaam/$name"
+            done
+            ;;
+    esac
+}
+
 install_voice() {
     step "Голосовой сервис"
     if ! "$VENV/bin/python" -m pip --version > /dev/null 2>&1; then
@@ -121,6 +164,7 @@ install_voice() {
         fetch "$PIPER_URL/ru_RU-dmitri-medium.onnx" "$PIPER_SHA256" "$ROOT/models/ru_RU-dmitri-medium.onnx"
         fetch "$PIPER_URL/ru_RU-dmitri-medium.onnx.json" "$PIPER_JSON_SHA256" "$ROOT/models/ru_RU-dmitri-medium.onnx.json"
     fi
+    install_local_stt
     if [ "$(env_get WAKE_ENGINE)" = vosk ]; then
         info "Слово активации через Vosk"
         # srt, a dependency of vosk, is pure Python and is published without a wheel.

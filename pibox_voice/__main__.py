@@ -9,16 +9,18 @@ import math
 import shutil
 import signal
 import sys
+import time
 import uuid
+import wave
 
 import aiohttp
 import numpy as np
 
 from . import button, camera, leds, stt, tts, wake
-from .assistant import RATE, Assistant, prefetch
+from .assistant import ASSETS, RATE, Assistant, prefetch
 from .audio import FRAME_MS, MIC_RATE, Microphone, Speaker, find_device, tone
 from .bluetooth import Bluetooth
-from .config import Config, ConfigError, load, openrouter_model
+from .config import LOCAL_STT, Config, ConfigError, load, openrouter_model
 from .errors import CONNECTION_ERRORS, KeyRejected, NetworkError, ToolError, VoiceError
 from .hermes import HermesClient
 from .home import Home
@@ -43,7 +45,9 @@ async def run(config: Config) -> int:
     volume = Volume(speaker, player, memory)
     bluetooth = Bluetooth(speaker, memory)
     async with aiohttp.ClientSession() as http:
-        assistant = Assistant(config, detector, stt.CloudTranscriber(config, http), HermesClient(config, http),
+        transcriber = stt.create(config, http)
+        loading = asyncio.create_task(transcriber.prepare())
+        assistant = Assistant(config, detector, transcriber, HermesClient(config, http),
                               tts.create(config, http), speaker, player, lamps)
         home = Home(http, config.tuya_url, config.tuya_api_key, config.tuya_allow_risky,
                     lambda: assistant.heard) if config.tuya_api_key else None
@@ -62,12 +66,15 @@ async def run(config: Config) -> int:
         watching = asyncio.create_task(assistant.watch_agent())
         following = asyncio.create_task(bluetooth.watch())
         stopping = asyncio.create_task(stop.wait())
-        log.info("ready: device %s, wake word %r, speech engine %s", device, detector.phrase, config.tts_engine)
+        log.info("ready: device %s, wake word %r, recognition %s, speech engine %s", device, detector.phrase,
+                 config.stt_provider, config.tts_engine)
         await asyncio.wait([microphone, stopping], return_when=asyncio.FIRST_COMPLETED)
         watching.cancel()
         following.cancel()
+        loading.cancel()
         await tools.close()
         await assistant.close()
+        await transcriber.close()
         await bluetooth.close()
         lamps.close()
         if microphone.done():
@@ -181,7 +188,8 @@ async def test_leds(config: Config) -> int:
 async def check_cloud(config: Config, http: aiohttp.ClientSession, report) -> None:
     """Keys and models of every provider in use. Free, except for one word spoken by Yandex."""
     openai, openrouter = [], []
-    (openrouter if config.stt_provider == "openrouter" else openai).append(config.speech_to_text()[2])
+    if config.stt_provider not in LOCAL_STT:
+        (openrouter if config.stt_provider == "openrouter" else openai).append(config.speech_to_text()[2])
     if config.llm_provider == "openrouter":
         openrouter.append(openrouter_model(config.llm_model))
     else:
@@ -236,6 +244,33 @@ async def check_yandex(config: Config, http: aiohttp.ClientSession, report) -> N
         report(False, "", f"Yandex SpeechKit, проверьте YANDEX_TTS_VOICE и YANDEX_TTS_ROLE: {exc}")
 
 
+async def check_local_stt(config: Config, report) -> None:
+    """Recognizes a recorded phrase: shows that the model works and how fast it is on this board."""
+    if config.stt_provider in LOCAL_STT:
+        engine, title = config.stt_provider, "распознавание речи"
+    elif stt.fallback_ready(config):
+        engine, title = config.stt_fallback, "запасное распознавание"
+    else:
+        print("– запасное распознавание " + ("выключено" if config.stt_fallback == "none" else
+                                             f"{config.stt_fallback} не установлено или не знает ваших языков"))
+        return
+    with wave.open(str(ASSETS / "no_network.wav")) as source:
+        pcm = tts.resample(source.readframes(source.getnframes()), source.getframerate(), MIC_RATE)
+    transcriber = stt.LocalTranscriber(config, engine, keep=True)
+    try:
+        started = time.monotonic()
+        await transcriber.transcribe(b"")
+        loaded = time.monotonic()
+        text = await transcriber.transcribe(pcm)
+        report(bool(text), f"{title} {engine}: загрузка {loaded - started:.1f} с, фраза в {len(pcm) / 2 / MIC_RATE:.1f} с "
+                           f"распознана за {time.monotonic() - loaded:.1f} с: «{text}»",
+               f"{title} {engine}: пустой результат")
+    except VoiceError as exc:
+        report(False, "", f"{title}: {exc}")
+    finally:
+        await transcriber.close()
+
+
 async def doctor(config: Config, with_audio: bool) -> int:
     failures = 0
 
@@ -256,6 +291,7 @@ async def doctor(config: Config, with_audio: bool) -> int:
         report(False, "", f"слово активации: {exc}")
     print(("✓" if config.piper_installed else "–") + " запасной голос Piper "
           + ("установлен" if config.piper_installed else "не установлен"))
+    await check_local_stt(config, report)
     report(bool(shutil.which("ffmpeg")), "музыка и радио: ffmpeg установлен",
            "музыка и радио: нет ffmpeg, запустите ./install.sh")
     # Both are optional, so they are reported but do not count as failures.

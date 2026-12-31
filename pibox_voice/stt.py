@@ -1,14 +1,29 @@
-"""Speech to text with /v1/audio/transcriptions of OpenAI or OpenRouter."""
+"""Speech to text: /v1/audio/transcriptions of OpenAI or OpenRouter with a local fallback, or only a local model."""
 from __future__ import annotations
 
+import asyncio
 import io
+import json
+import logging
+import sys
 import wave
+from typing import Protocol
 
 import aiohttp
 
+from . import local_stt
 from .audio import MIC_RATE
-from .config import Config
-from .errors import CONNECTION_ERRORS, NetworkError, openai_error
+from .config import LOCAL_STT, ROOT, Config
+from .errors import CONNECTION_ERRORS, NetworkError, VoiceError, openai_error
+
+log = logging.getLogger(__name__)
+
+
+class Transcriber(Protocol):
+    async def prepare(self) -> None:
+        """Load what can be loaded before the first question. Never raises VoiceError."""
+    async def transcribe(self, pcm: bytes) -> str: ...
+    async def close(self) -> None: ...
 
 
 def to_wav(pcm: bytes, rate: int = MIC_RATE) -> bytes:
@@ -24,6 +39,12 @@ def to_wav(pcm: bytes, rate: int = MIC_RATE) -> bytes:
 class CloudTranscriber:
     def __init__(self, config: Config, http: aiohttp.ClientSession) -> None:
         self._config, self._http = config, http
+
+    async def prepare(self) -> None:
+        pass
+
+    async def close(self) -> None:
+        pass
 
     async def transcribe(self, pcm: bytes) -> str:
         base_url, key, model = self._config.speech_to_text()
@@ -50,3 +71,103 @@ class CloudTranscriber:
                 return (await response.json())["text"].strip()
         except CONNECTION_ERRORS as exc:
             raise NetworkError(f"transcription: {exc!r}") from exc
+
+
+class LocalTranscriber:
+    """TinyASR or GigaAM in a child process (local_stt.py).
+
+    With `keep` the model stays loaded between questions; otherwise its memory is returned after each one.
+    """
+
+    TIMEOUT = 60
+
+    def __init__(self, config: Config, engine: str, keep: bool) -> None:
+        self._arguments = (engine, str(config.local_stt_folder(engine)), ",".join(config.local_languages(engine)))
+        self._engine, self._keep = engine, keep
+        self._process: asyncio.subprocess.Process | None = None
+        self._turn = asyncio.Lock()
+
+    async def prepare(self) -> None:
+        if self._keep:
+            try:
+                await self.transcribe(b"")
+            except VoiceError as exc:
+                log.error("local recognition: %s", exc)
+
+    async def transcribe(self, pcm: bytes) -> str:
+        async with self._turn:
+            done = False
+            try:
+                async with asyncio.timeout(self.TIMEOUT):
+                    answer = await self._ask(pcm)
+                done = "text" in answer
+            except (OSError, TimeoutError, ValueError) as exc:
+                raise VoiceError(f"{self._engine}: {exc!r}") from exc
+            finally:
+                if not (done and self._keep):  # after a cancelled question the next answer would be a stale one
+                    await self._stop()
+        if not done:
+            raise VoiceError(f"{self._engine}: {answer.get('error')}")
+        return answer["text"]
+
+    async def _ask(self, pcm: bytes) -> dict:
+        if self._process is None or self._process.returncode is not None:
+            self._process = await asyncio.create_subprocess_exec(
+                sys.executable, "-m", local_stt.__name__, *self._arguments, cwd=ROOT,
+                stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE)
+        self._process.stdin.write(len(pcm).to_bytes(4, "little") + pcm)
+        await self._process.stdin.drain()
+        line = await self._process.stdout.readline()
+        return json.loads(line) if line else {"error": f"the process ended with code {await self._process.wait()}"}
+
+    async def _stop(self) -> None:
+        process, self._process = self._process, None
+        if process and process.returncode is None:
+            process.kill()
+            await process.wait()
+
+    async def close(self) -> None:
+        await self._stop()
+
+
+class FallbackTranscriber:
+    """Every question goes to the cloud first; the local model takes the ones that failed."""
+
+    def __init__(self, primary: Transcriber, backup: Transcriber) -> None:
+        self._primary, self._backup = primary, backup
+
+    async def prepare(self) -> None:
+        await self._primary.prepare()
+
+    async def transcribe(self, pcm: bytes) -> str:
+        try:
+            return await self._primary.transcribe(pcm)
+        except VoiceError as exc:
+            log.warning("recognition failed, using the local model: %s", exc)
+            try:
+                return await self._backup.transcribe(pcm)
+            except VoiceError as local:
+                log.error("local recognition: %s", local)
+            raise  # the user can do something about the first failure
+
+    async def close(self) -> None:
+        await self._primary.close()
+        await self._backup.close()
+
+
+def create(config: Config, http: aiohttp.ClientSession) -> Transcriber:
+    engine = config.stt_provider
+    if engine in LOCAL_STT:
+        if not local_stt.installed(engine, config.local_stt_folder(engine)):
+            raise VoiceError(f"распознавание {engine} не установлено. Запустите ./install.sh")
+        return LocalTranscriber(config, engine, keep=True)
+    primary = CloudTranscriber(config, http)
+    if fallback_ready(config):
+        return FallbackTranscriber(primary, LocalTranscriber(config, config.stt_fallback, keep=False))
+    return primary
+
+
+def fallback_ready(config: Config) -> bool:
+    engine = config.stt_fallback
+    return (config.stt_provider not in LOCAL_STT and engine in LOCAL_STT and bool(config.local_languages(engine))
+            and local_stt.installed(engine, config.local_stt_folder(engine)))

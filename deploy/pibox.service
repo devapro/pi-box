@@ -14,9 +14,12 @@ RestartSec=5
 TimeoutStopSec=10
 
 Nice=-5
-MemoryHigh=500M
-MemoryMax=650M
+# Enough for Vosk, GigaAM and Piper at once: about 50 + 160 + 450 + 190 MB.
+MemoryHigh=900M
+MemoryMax=1050M
 OOMScoreAdjust=-700
+# When memory runs out, the kernel ends a child process (local recognition), and the assistant goes on.
+OOMPolicy=continue
 
 NoNewPrivileges=yes
 ProtectSystem=strict

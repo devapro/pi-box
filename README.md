@@ -4,7 +4,7 @@
 
 Голосовой помощник на Raspberry Pi 4 (2 ГБ). Говорите «Hey Jarvis» или нажимаете кнопку, задаёте вопрос и слышите ответ на том же языке.
 
-Думает [Hermes Agent](https://github.com/NousResearch/hermes-agent) с облачной моделью OpenAI или [OpenRouter](https://openrouter.ai): он ищет в интернете, открывает страницы, помнит важное и умеет работать с файлами. Речь распознают и озвучивают они же, голос можно взять и у Yandex SpeechKit или локального Piper: [сравнение вариантов](#голос). Слово активации определяется на самой плате.
+Думает [Hermes Agent](https://github.com/NousResearch/hermes-agent) с облачной моделью OpenAI или [OpenRouter](https://openrouter.ai): он ищет в интернете, открывает страницы, помнит важное и умеет работать с файлами. Речь распознают и озвучивают они же, голос можно взять и у Yandex SpeechKit или локального Piper ([сравнение](#голос)), а распознавать речь может и сама плата ([варианты](#распознавание-речи)). Слово активации определяется на самой плате.
 
 > **Голос помощника синтезирован компьютером**, это не живой человек.
 
@@ -179,7 +179,8 @@ Wi-Fi 2,4 ГГц и Bluetooth на Raspberry Pi 4 делят одну антен
 | `LLM_PROVIDER` | `openai` | откуда модель: `openai` или `openrouter` |
 | `LLM_MODEL` | `gpt-6-luna` | модель, которая думает |
 | `LLM_REASONING` | `low` | сколько думать: `none`, `minimal`, `low`, `medium`, `high` |
-| `STT_PROVIDER` | `openai` | кто распознаёт речь: `openai` или `openrouter` |
+| `STT_PROVIDER` | `openai` | кто распознаёт речь: `openai`, `openrouter` или локальные `tinyasr` и `gigaam` |
+| `STT_FALLBACK` | `tinyasr` | локальная замена, если облако не ответило: `tinyasr`, `gigaam` или `none` |
 | `STT_LANGUAGES` | пусто | на каких языках вы говорите, например `ru,en`; пусто – любой |
 | `TTS_ENGINE` | `openai` | голос: `openai`, `openrouter`, `yandex` или локальный `piper` |
 | `TTS_VOICE` | `marin` | голос OpenAI |
@@ -201,7 +202,7 @@ Wi-Fi 2,4 ГГц и Bluetooth на Raspberry Pi 4 делят одну антен
 | `BROWSER_ENGINE` | `lightpanda` | браузер для сложных страниц или `none` |
 | `SEARCH_PROVIDER`, `SEARCH_API_KEY` | пусто | свой ключ поиска вместо бесплатного режима |
 
-Остальные перечислены в [.env.example](.env.example). После смены `WAKE_ENGINE`, `TTS_ENGINE`, `INSTALL_PIPER` или `BROWSER_ENGINE` запустите `./install.sh`, он докачает нужное.
+Остальные перечислены в [.env.example](.env.example). После смены `STT_PROVIDER`, `STT_FALLBACK`, `WAKE_ENGINE`, `TTS_ENGINE`, `INSTALL_PIPER` или `BROWSER_ENGINE` запустите `./install.sh`, он докачает нужное.
 
 ### Язык
 
@@ -213,16 +214,22 @@ Wi-Fi 2,4 ГГц и Bluetooth на Raspberry Pi 4 делят одну антен
 
 ### Распознавание речи
 
-Запись вопроса превращает в текст облачный сервис, его выбирает `STT_PROVIDER`. Локального распознавания нет: на самой плате определяются только слово активации и конец фразы.
+Запись вопроса превращает в текст движок из `STT_PROVIDER`:
 
-| `STT_PROVIDER` | Ключ | Модель |
+| `STT_PROVIDER` | Что нужно | Модель |
 |---|---|---|
 | `openai` (по умолчанию) | `OPENAI_API_KEY` | `STT_MODEL`, по умолчанию `gpt-transcribe` |
 | `openrouter` | `OPENROUTER_API_KEY` | та же `STT_MODEL`; к имени без «/» добавится `openai/` |
+| `tinyasr` | ничего: работает на плате, ~100–190 МБ памяти | [TinyASR](https://github.com/dkaraush/tinyasr) от Telegram: русский, английский, украинский |
+| `gigaam` | ничего: работает на плате, ~350–470 МБ памяти | [GigaAM-v4](https://github.com/salute-developers/GigaAM) от Сбера: русский и английский, точнее TinyASR |
 
-Язык сервис определяет сам, по записи. В подсказке он получает имя помощника и основной язык.
+- **Запасное распознавание.** Если облако отказало, вопрос распознаёт локальная модель из `STT_FALLBACK`. Она запускается только на эту фразу и сразу освобождает память. Думает помощник всё равно в облаке, поэтому совсем без интернета он не ответит.
+- **Локальное как основное.** Поставьте `STT_PROVIDER=tinyasr` или `gigaam`: записи голоса не покидают плату, модель постоянно держится в памяти.
+- Скачивается только выбранная модель: TinyASR – 37 МБ, GigaAM – 250 МБ. После смены запустите `./install.sh`, затем `./pibox doctor`: он распознает пробную фразу и покажет, сколько это заняло на вашей плате.
 
-На очень коротких фразах язык может определиться неверно. Тогда перечислите в `STT_LANGUAGES` языки, на которых говорите, например `ru,en`. Это подсказка: `gpt-transcribe` от OpenAI получает весь список отдельным полем. OpenRouter и более старые модели принимают в таком поле только один язык, поэтому несколько языков передаются им текстом и помогают слабее.
+Язык облачный сервис определяет сам, по записи. В подсказке он получает имя помощника и основной язык.
+
+На очень коротких фразах язык может определиться неверно. Тогда перечислите в `STT_LANGUAGES` языки, на которых говорите, например `ru,en`. Это подсказка: `gpt-transcribe` от OpenAI получает весь список отдельным полем. OpenRouter и более старые модели принимают в таком поле только один язык, поэтому несколько языков передаются им текстом и помогают слабее. TinyASR выбирает язык из этого списка (если он пуст – из основного, русского и английского), а в сомнительных случаях берёт основной. Если вы говорите только на одном языке, укажите его: так надёжнее. GigaAM различает русский и английский сама.
 
 ### Голос
 
@@ -381,4 +388,6 @@ uvx --from shellcheck-py shellcheck install.sh pibox deploy/*.sh
 
 `deploy/hermes-dashboard.tar.gz` – веб-интерфейс [Hermes Agent](https://github.com/NousResearch/hermes-agent) v1.1.0 (MIT), собранный скриптом `deploy/build-dashboard.sh` без изменений.
 
-Остальное скачивает установщик, у каждого компонента своя лицензия: FFmpeg из Debian (GPL), Hermes Agent (MIT), Lightpanda (AGPL-3.0), Piper (GPL-3.0), pymicro-wakeword и модель «Hey Jarvis» (Apache-2.0), Vosk и его модель (Apache-2.0).
+`deploy/tinyasr/` – библиотека [TinyASR](https://github.com/dkaraush/tinyasr) (Apache-2.0, текст лицензии рядом), собранная скриптом `deploy/build-tinyasr.sh` без изменений.
+
+Остальное скачивает установщик, у каждого компонента своя лицензия: FFmpeg из Debian (GPL), Hermes Agent (MIT), Lightpanda (AGPL-3.0), Piper (GPL-3.0), pymicro-wakeword и модель «Hey Jarvis» (Apache-2.0), Vosk и его модель (Apache-2.0), модели TinyASR (Apache-2.0) и Silero VAD (MIT), sherpa-onnx (Apache-2.0), GigaAM-v4 (MIT).

@@ -57,11 +57,11 @@ class Bench:
         config = Config(**{"openai_api_key": fake_openai.KEY, "openai_base_url": urls[0] + "/v1",
                            "openrouter_base_url": urls[0] + "/openrouter", "yandex_tts_url": urls[0] + "/yandex",
                            "hermes_url": urls[1], "hermes_key": fake_hermes.KEY, "volume": 100,
-                           "piper_model": "missing.onnx", "followup_seconds": 0, **settings})
+                           "piper_model": "missing.onnx", "models_dir": "missing", "followup_seconds": 0, **settings})
         async with aiohttp.ClientSession() as http:
             speaker = Speaker("fake", config.volume)
             self.player = Player(speaker, 100)
-            self.box = Assistant(config, wake.create(config), stt.CloudTranscriber(config, http),
+            self.box = Assistant(config, wake.create(config), stt.create(config, http),
                                  HermesClient(config, http), tts.create(config, http), speaker, self.player,
                                  Leds(-1, -1))
             microphone = asyncio.create_task(
@@ -351,3 +351,19 @@ def test_piper_replaces_a_failed_cloud_voice(bench, monkeypatch):
             await bench.state(State.IDLE)
     asyncio.run(scenario())
     assert bench.local == ["Здравствуйте!", "Это поддельный ответ.", "Он состоит из трёх предложений."]
+
+
+def test_local_recognition_replaces_a_failed_cloud(bench, monkeypatch):
+    async def local(self, pcm):
+        assert len(pcm) > 32000
+        return "Вопрос с платы"
+    monkeypatch.setattr(stt.LocalTranscriber, "transcribe", local)
+    monkeypatch.setattr(stt.local_stt, "installed", lambda engine, folder: True)
+    bench.openai.transcription_status = 429
+
+    async def scenario():
+        async with bench.running():
+            await ask(bench, State.SPEAKING)
+            await bench.state(State.IDLE)
+    asyncio.run(scenario())
+    assert bench.hermes.runs[0]["input"] == "Вопрос с платы"

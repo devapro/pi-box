@@ -23,11 +23,11 @@ After this (and an automatic reboot if I2S changed) the agent works on its own a
 - Web search and page reading, a browser for complex sites.
 - A general agent: Hermes memory and skills.
 - Internet radio, streams, audio files, audio downloads.
-- Cloud STT/TTS from OpenAI; TTS can be switched to Yandex SpeechKit or local Piper.
+- Cloud STT/TTS from OpenAI; STT can be switched to the local TinyASR or GigaAM-v4, TTS can be switched to Yandex SpeechKit or local Piper.
 
 ### Not included in v1 (but the architecture must not get in the way)
 - Email, Telegram, MCP. They are connected through Hermes; the voice daemon knows nothing about them.
-- Voice barge-in and echo cancellation, a local LLM, local STT.
+- Voice barge-in and echo cancellation, a local LLM.
 - Training your own wake word (you can supply a model file).
 
 ## 2. Decisions
@@ -37,6 +37,7 @@ After this (and an automatic reboot if I2S changed) the agent works on its own a
 | Harness | Hermes Agent, pinned version (v1.1.0 as of this specification) | Memory, skills, MCP, Telegram, HTTP API |
 | Voice | Our own `pibox` daemon | The Hermes wake word does not work in the background gateway |
 | STT | OpenAI `gpt-transcribe` ($0.0045/min) | Recommended by OpenAI; `whisper-1` and `gpt-4o-*-transcribe` shut down on 2027-02-26 |
+| Backup STT | TinyASR (Telegram), optionally GigaAM-v4 (Sber) through sherpa-onnx | TinyASR is small and knows both languages; GigaAM is more accurate but takes 2–3 times more memory |
 | TTS | OpenAI `gpt-realtime-2.1-mini` through the Realtime API | `tts-1`, `tts-1-hd`, `gpt-4o-mini-tts` **shut down on 2027-01-06** |
 | Backup TTS | Piper `ru_RU-dmitri-medium` (CC0) | Works offline, selected in `.env` |
 | Search | Hermes `web_search` / `web_extract`, keyless mode | No browser needed for search |
@@ -108,7 +109,7 @@ Music plays only in IDLE. Leaving it for any reason stops the music and releases
 
 **End of speech.** `pymicro-vad`, without torch.
 
-**STT.** Interface `transcribe(pcm) -> str`. Provider: `STT_PROVIDER`, cloud only. The service detects the language from the recording; the hint contains the agent's name and the main language. Expected languages can be listed in `STT_LANGUAGES`: `gpt-transcribe` gets the list in `languages[]`, others get one language in `language`, or several only in the hint text. Accuracy on short phrases **[verify]**. Recordings that are too short and empty results are not sent to Hermes.
+**STT.** Interface `transcribe(pcm) -> str`. Provider: `STT_PROVIDER`, the cloud or a local engine. With a cloud one, `STT_FALLBACK` (`tinyasr` by default) recognises the questions that failed; if it fails too, the error of the cloud is spoken. A local engine runs in a child process (`local_stt.py`), so its crash does not take the daemon down. The main one keeps the model in memory, the fallback exits after the phrase. TinyASR has to be told the language: `tinylid` picks it from the expected ones, and below a probability of 0.8 the main one is taken. Speed on the Pi **[verify]**: `./pibox doctor`. The cloud service detects the language from the recording; the hint contains the agent's name and the main language. Expected languages can be listed in `STT_LANGUAGES`: `gpt-transcribe` gets the list in `languages[]`, others get one language in `language`, or several only in the hint text. Accuracy on short phrases **[verify]**. Recordings that are too short and empty results are not sent to Hermes.
 
 **Hermes.** The API is only on 127.0.0.1, the installer generates the key. Runs are started through the Runs API: it has an event stream and a server-side stop (`POST /v1/runs/{id}/stop`). Provider `openai-api`, tools: web, terminal, files, skills, tasks, memory, schedule. Update only through `./pibox update`: the `hermes update` command would break the pinned version. The instruction for voice: answer in the language of the question, or in `AGENT_LANGUAGE` if it is unclear, briefly, without markdown, links or tables, and write numbers so that they are easy to read aloud.
 
@@ -139,6 +140,7 @@ Ready-made Hermes plugins did not fit (v1.1.0 catalogue): `spotify` requires Pre
 | OS | ~200 MB |
 | Hermes | ~510 MB, peak 545 MB |
 | pibox | ~50 MB; ~210 MB with Vosk; Piper adds ~190 MB while speaking |
+| Local STT | TinyASR ~100 MB, GigaAM ~350 MB; up to 190 and 470 MB on a 30 s recording. The fallback only while recognising |
 | Lightpanda | ~25 MB on a simple page |
 | ffmpeg | ~55 MB while music plays |
 
@@ -146,7 +148,7 @@ Everything except the OS was measured on x86_64 in a container; on the Pi **[ver
 
 ## 7. Settings (`.env`)
 
-A key is required for every cloud in use: `OPENAI_API_KEY`, `OPENROUTER_API_KEY`, `YANDEX_API_KEY` (voice only). The cloud is chosen separately for the model, recognition and voice: `LLM_PROVIDER`, `STT_PROVIDER`, `TTS_ENGINE`. Everything else has working defaults and a comment in Russian: `AGENT_LANGUAGE`, `STT_LANGUAGES`, the LLM, STT and TTS models and the voice, the wake word engine and sensitivity, `FOLLOWUP_SECONDS`, `SESSION_IDLE_MINUTES`, `MIC_CHANNEL`, microphone gain, volume, `MUSIC_VOLUME`, `CAMERA_ROTATION`, `BUTTON_GPIO`, `LED_LISTEN_GPIO`, `LED_THINK_GPIO`, `TUYA_API_KEY`, `TUYA_BASE_URL`, `TUYA_ALLOW_RISKY`, `DASHBOARD_ACCESS` and `DASHBOARD_PASSWORD`, `BROWSER_ENGINE`, an optional search key, the answer size limit.
+A key is required for every cloud in use: `OPENAI_API_KEY`, `OPENROUTER_API_KEY`, `YANDEX_API_KEY` (voice only). The cloud is chosen separately for the model, recognition and voice: `LLM_PROVIDER`, `STT_PROVIDER`, `TTS_ENGINE`. Everything else has working defaults and a comment in Russian: `AGENT_LANGUAGE`, `STT_LANGUAGES`, `STT_FALLBACK`, the LLM, STT and TTS models and the voice, the wake word engine and sensitivity, `FOLLOWUP_SECONDS`, `SESSION_IDLE_MINUTES`, `MIC_CHANNEL`, microphone gain, volume, `MUSIC_VOLUME`, `CAMERA_ROTATION`, `BUTTON_GPIO`, `LED_LISTEN_GPIO`, `LED_THINK_GPIO`, `TUYA_API_KEY`, `TUYA_BASE_URL`, `TUYA_ALLOW_RISKY`, `DASHBOARD_ACCESS` and `DASHBOARD_PASSWORD`, `BROWSER_ENGINE`, an optional search key, the answer size limit.
 
 The default LLM is `gpt-6-luna` ($0.10 / $0.50 per 1M tokens): inexpensive and present in the Hermes model list for an OpenAI key. Quality of tool calls **[verify]**.
 
@@ -194,6 +196,7 @@ The `./pibox` maintenance command: `status`, `logs`, `restart`, `doctor` (sound,
 | Free memory when idle | ≥ 700 MB |
 | Activation from 2 m | ≥ 9 of 10 |
 | False activations | ≤ 1 a day |
+| Local STT: 20 phrases of your own, `tinyasr` and `gigaam` | a 4 s phrase in 2 s at most |
 | Verbatim TTS | 20 phrases with nothing made up |
 | Activation over music with `MUSIC_VOLUME=60` | ≥ 7 of 10 from 1 m |
 | Bluetooth: pairing, start of the first word, stopping with the button | the word is not cut off, ≤ 500 ms |

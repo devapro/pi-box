@@ -53,6 +53,22 @@ def test_expected_languages(tmp_path):
     assert load(write(tmp_path, "STT_LANGUAGES=ru, EN,ru,"), {}).stt_languages == ("ru", "en")
 
 
+@pytest.mark.parametrize("settings, tinyasr, gigaam", [
+    ("", ("ru", "en"), ("ru", "en")), ("AGENT_LANGUAGE=en", ("en", "ru"), ("en", "ru")),
+    ("AGENT_LANGUAGE=uk", ("uk", "ru", "en"), ()), ("AGENT_LANGUAGE=de", (), ()),
+    ("STT_LANGUAGES=de,en,ru", ("ru", "en"), ("ru", "en")), ("STT_LANGUAGES=de", (), ())])
+def test_languages_of_local_recognition(tmp_path, settings, tinyasr, gigaam):
+    config = load(write(tmp_path, settings), {})
+    assert (config.local_languages("tinyasr"), config.local_languages("gigaam")) == (tinyasr, gigaam)
+
+
+def test_local_recognition_needs_no_key_but_a_known_language(tmp_path):
+    settings = "OPENROUTER_API_KEY=a\nLLM_PROVIDER=openrouter\nTTS_ENGINE=piper\nSTT_PROVIDER=gigaam\n"
+    load(write(tmp_path, settings), {}).check()
+    with pytest.raises(ConfigError, match="STT_LANGUAGES"):
+        load(write(tmp_path, settings + "STT_LANGUAGES=uk"), {}).check()
+
+
 def test_secrets_are_not_in_repr(tmp_path):
     assert "sk-secret" not in repr(load(write(tmp_path, "OPENAI_API_KEY=sk-secret\nTUYA_API_KEY=sk-secret"),
                                         {"HERMES_API_KEY": "sk-secret"}))

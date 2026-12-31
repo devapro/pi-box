@@ -9,6 +9,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 SOUND_GPIO = (16, 18, 19, 20, 21)  # amplifier switch and I2S, claimed by the kernel driver
 
+LOCAL_STT = {"tinyasr": ("ru", "en", "uk"), "gigaam": ("ru", "en")}  # engines on the board and their languages
+
 TUYA_HOSTS = {  # by the first letters of the key
     "AY": "https://openapi.tuyacn.com", "AZ": "https://openapi.tuyaus.com", "EU": "https://openapi.tuyaeu.com",
     "IN": "https://openapi.tuyain.com", "UE": "https://openapi-ueaz.tuyaus.com",
@@ -88,7 +90,8 @@ class Config:
     yandex_tts_url: str = setting("YANDEX_TTS_URL", "https://tts.api.cloud.yandex.net")
     llm_provider: str = setting("LLM_PROVIDER", "openai", choice("openai", "openrouter"))
     llm_model: str = setting("LLM_MODEL", "gpt-6-luna")
-    stt_provider: str = setting("STT_PROVIDER", "openai", choice("openai", "openrouter"))
+    stt_provider: str = setting("STT_PROVIDER", "openai", choice("openai", "openrouter", *LOCAL_STT))
+    stt_fallback: str = setting("STT_FALLBACK", "tinyasr", choice(*LOCAL_STT, "none"))
     stt_model: str = setting("STT_MODEL", "gpt-transcribe")
     stt_languages: tuple[str, ...] = setting("STT_LANGUAGES", (), languages)
     tts_engine: str = setting("TTS_ENGINE", "openai", choice("openai", "openrouter", "yandex", "piper"))
@@ -137,6 +140,7 @@ class Config:
     tools_port: int = 8650
     memory_file: str = "/var/lib/pibox/memory.json"
     music_dir: str = "~/pibox-workspace/music"
+    models_dir: str = "models"
 
     def check(self) -> None:
         """Raise ConfigError for settings that are valid alone but not together."""
@@ -149,6 +153,9 @@ class Config:
                 raise ConfigError(f"В .env не заполнен {name}, он нужен для {', '.join(needed_by)}")
             if any(char.isspace() for char in key):
                 raise ConfigError(f"В {name} есть пробелы. Проверьте .env")
+        if self.stt_provider in LOCAL_STT and not self.local_languages(self.stt_provider):
+            raise ConfigError(f"STT_PROVIDER={self.stt_provider} понимает только языки "
+                              f"{', '.join(LOCAL_STT[self.stt_provider])}. Проверьте STT_LANGUAGES и AGENT_LANGUAGE")
         if self.tuya_api_key:
             if not self.tuya_api_key.startswith("sk-") or any(char.isspace() for char in self.tuya_api_key):
                 raise ConfigError("TUYA_API_KEY должен начинаться с sk- и быть без пробелов. Access ID и Access Secret "
@@ -176,6 +183,17 @@ class Config:
         if self.stt_provider == "openrouter":
             return self.openrouter_base_url, self.openrouter_api_key, openrouter_model(self.stt_model)
         return self.openai_base_url, self.openai_api_key, self.stt_model
+
+    def local_languages(self, engine: str) -> tuple[str, ...]:
+        """Languages to expect from the user, the main one first. Empty: this local engine is of no use to them."""
+        known = LOCAL_STT[engine]
+        if not self.stt_languages:
+            return tuple(dict.fromkeys((self.agent_language, "ru", "en"))) if self.agent_language in known else ()
+        return tuple(sorted((code for code in self.stt_languages if code in known),
+                            key=lambda code: code != self.agent_language))
+
+    def local_stt_folder(self, engine: str) -> Path:
+        return self.path(self.models_dir) / engine
 
     @property
     def tuya_url(self) -> str:
