@@ -50,6 +50,12 @@ def test_imports_go_only_down(module):
     assert not extra, f"{module} must not import {', '.join(sorted(extra))}"
 
 
+def test_the_tool_server_knows_no_tool():
+    names = MODULES[Path("tools/server.py")]
+    assert {name for name in names if name.startswith("pibox_voice.")} == {
+        "pibox_voice.errors.ToolError", "pibox_voice.tools.base.Photo", "pibox_voice.tools.base.ToolGroup"}
+
+
 def test_settings_need_only_the_standard_library():
     """deploy/common.sh reads them with the system Python, before anything is installed."""
     for name in ("__init__.py", "config.py"):

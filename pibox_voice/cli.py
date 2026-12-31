@@ -47,6 +47,7 @@ async def say(config: Config, text: str) -> int:
 
 
 async def ask(config: Config, text: str) -> int:
+    """The service is stopped meanwhile and its tools with it, so the model is told that there are none."""
     answer = ""
     async with aiohttp.ClientSession() as http:
         async for delta in HermesClient(config, http).ask(text, f"pibox-cli-{uuid.uuid4().hex}"):

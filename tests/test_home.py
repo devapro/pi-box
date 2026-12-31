@@ -8,7 +8,8 @@ from aiohttp import web
 
 from pibox_voice.errors import ToolError
 from pibox_voice.home import NEVER, SAFE, SENSORS, Home
-from pibox_voice.tools.server import HOME_TOOLS, TOOLS, ToolServer
+from pibox_voice.tools.home import HomeTools
+from pibox_voice.tools.server import ToolServer
 
 KEY = "sk-EUtest"
 
@@ -214,14 +215,13 @@ async def test_cloud_failures(cloud, home):
 
 
 @scenario
-async def test_tools_are_offered_only_with_a_key(cloud, home):
-    without, server = (ToolServer(*[None] * 8, "k", item) for item in (None, home))
-    assert without._tools == TOOLS and server._tools == TOOLS + HOME_TOOLS
+async def test_tools(cloud, home):
+    server = ToolServer("k", [HomeTools(home)])
+    assert list(server._tools) == ["home_devices", "home_state", "home_control"]
     answer = await server._call("home_control", {"devices": ["ac"], "action": "temperature", "value": 21})
     assert not answer["isError"] and cloud.sent == [("ac", {"temp_set": 210})]
     assert "Люстра" in (await server._call("home_devices", {}))["content"][0]["text"]
     assert "23.5" in (await server._call("home_state", {"devices": ["sensor"]}))["content"][0]["text"]
-    assert (await without._call("home_devices", {}))["isError"]
 
 
 def test_categories_do_not_overlap():

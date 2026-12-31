@@ -4,11 +4,13 @@ import os
 import signal
 from types import SimpleNamespace
 
+import aiohttp
 import pytest
 
 from pibox_voice import app
 from pibox_voice.voice.assistant import State
 from pibox_voice.config import Config
+from pibox_voice.tools.music import MusicTools
 
 
 class Parts:
@@ -78,6 +80,16 @@ async def until(condition, timeout=15):
             await asyncio.sleep(0.01)
 
 
+@pytest.mark.parametrize("key, offered", [("", False), ("sk-EUtest", True)])
+def test_the_smart_home_is_offered_only_with_a_key(whole, key, offered):
+    async def scenario():
+        async with aiohttp.ClientSession() as http:
+            service = app.build(Config(**whole, tuya_api_key=key), http)
+            assert ("home_control" in service.tools._tools) is offered and "play" in service.tools._tools
+            service.lamps.close()
+    asyncio.run(scenario())
+
+
 def test_whole_service_works_and_stops_on_sigterm(bench, whole, caplog, monkeypatch):
     built, build = [], app.build
     monkeypatch.setattr(app, "build", lambda *args: built.append(build(*args)) or built[-1])
@@ -102,4 +114,5 @@ def test_whole_service_works_and_stops_on_sigterm(bench, whole, caplog, monkeypa
             assert await asyncio.wait_for(running, 10) == 0
     asyncio.run(scenario())
     assert bench.openai.spoken[0] == "Здравствуйте!"
+    assert MusicTools.prompt in bench.hermes.runs[0]["instructions"]  # the tools have started
     assert "failed" not in caplog.text and "ended unexpectedly" not in caplog.text

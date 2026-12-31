@@ -21,6 +21,9 @@ from .music.player import Player
 from .music.stations import Blacklist, Favorites
 from .music.volume import Volume
 from .speech import stt, tts
+from .tools.device import DeviceTools
+from .tools.home import HomeTools
+from .tools.music import MusicTools
 from .tools.server import ToolServer
 from .voice import wake
 from .voice.assistant import Assistant
@@ -52,14 +55,16 @@ def build(config: Config, http: aiohttp.ClientSession) -> Service:
     volume = Volume(speaker, player, memory)
     bluetooth = Bluetooth(speaker, memory)
     transcriber = stt.create(config, http)
-    assistant = Assistant(config, detector, transcriber, HermesClient(config, http),
+    assistant = Assistant(config, detector, transcriber, HermesClient(config, http, lambda: tools.prompts),
                           tts.create(config, http), speaker, player, lamps)
-    home = Home(http, config.tuya_url, config.tuya_api_key, config.tuya_allow_risky,
-                lambda: assistant.heard) if config.tuya_api_key else None
     blacklist = Blacklist(memory)
-    tools = ToolServer(player, Library(config.path(config.music_dir), http, blacklist), Favorites(memory), blacklist,
-                       volume, bluetooth, camera.Camera(config.camera_rotation), assistant.on_camera,
-                       config.hermes_key, home)
+    groups = [MusicTools(player, Library(config.path(config.music_dir), http, blacklist), Favorites(memory), blacklist,
+                         volume, bluetooth),
+              DeviceTools(volume, bluetooth, camera.Camera(config.camera_rotation), assistant.on_camera)]
+    if config.tuya_api_key:
+        groups.append(HomeTools(Home(http, config.tuya_url, config.tuya_api_key, config.tuya_allow_risky,
+                                     lambda: assistant.heard)))
+    tools = ToolServer(config.hermes_key, groups)
     microphone = Microphone(device, config.mic_channel, config.mic_gain_db, on_fault=assistant.on_fault)
     return Service(device, detector.phrase, transcriber, assistant, microphone, bluetooth, tools, lamps)
 

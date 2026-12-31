@@ -385,6 +385,7 @@ uvx --from shellcheck-py shellcheck install.sh pibox deploy/*.sh
 
 - [docs/SPEC.en.md](docs/SPEC.en.md) – the specification and the decisions made.
 - `pibox_voice/` – the voice daemon (its packages are described in section 5 of the specification), `deploy/` – Hermes configuration and systemd services, `tests/` – tests and fake services.
+- A new voice tool is a method with `@tool` in `pibox_voice/tools/`, see "Tools" in section 5 of the specification.
 
 ## Licences of the included files
 

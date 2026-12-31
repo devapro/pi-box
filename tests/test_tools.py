@@ -2,6 +2,7 @@
 import asyncio
 import base64
 import contextlib
+import inspect
 import os
 import shutil
 import subprocess
@@ -14,6 +15,8 @@ import numpy as np
 import pytest
 from aiohttp import web
 
+from pibox_voice.agent.hermes import NO_TOOLS, UNTRUSTED, HermesClient
+from pibox_voice.config import Config
 from pibox_voice.device.audio import Speaker
 from pibox_voice.device.bluetooth import Bluetooth
 from pibox_voice.device.camera import Camera
@@ -22,7 +25,11 @@ from pibox_voice.music.media import Library, safe_name, seconds
 from pibox_voice.memory import Memory
 from pibox_voice.music.player import Player, Track, probe
 from pibox_voice.music.stations import MAX_STATIONS, Blacklist, Favorites
-from pibox_voice.tools.server import TOOLS, ToolServer
+from pibox_voice.tools.base import ToolGroup, text, tool
+from pibox_voice.tools.device import DeviceTools
+from pibox_voice.tools.home import HomeTools
+from pibox_voice.tools.music import MusicTools
+from pibox_voice.tools.server import ToolServer
 from pibox_voice.music.volume import Volume
 
 pytestmark = pytest.mark.skipif(not shutil.which("ffmpeg"), reason="needs ffmpeg")
@@ -130,8 +137,10 @@ class Bench:
             blacklist = Blacklist(memory)
             self.library = Library(self.music, self.http, blacklist)
             self.library.radio, self.library.archive = (self.url,), self.url
-            server = ToolServer(self.player, self.library, Favorites(memory), blacklist,
-                                Volume(self.speaker, self.player, memory), self.bluetooth, Camera(180), self.shots.append, KEY)
+            volume = Volume(self.speaker, self.player, memory)
+            server = ToolServer(KEY, [
+                MusicTools(self.player, self.library, Favorites(memory), blacklist, volume, self.bluetooth),
+                DeviceTools(volume, self.bluetooth, Camera(180), self.shots.append)])
             self.mcp = f"http://127.0.0.1:{await server.start(0)}/mcp"
             try:
                 yield self
@@ -522,8 +531,8 @@ async def test_mcp_protocol(bench):
     assert result["protocolVersion"] == "2025-06-18" and "tools" in result["capabilities"]
     assert (await bench.rpc("server/discover"))["error"]["code"] == -32601
     names = [tool["name"] for tool in (await bench.rpc("tools/list"))["result"]["tools"]]
-    assert names == [tool["name"] for tool in TOOLS]
-    assert all(hasattr(ToolServer, f"tool_{name}") for name in names)
+    assert names == ["radio_search", "favorites", "radio_blacklist", "music_search", "library", "play", "control",
+                     "status", "download", "volume", "bluetooth", "look"]
     assert "неверные аргументы" in await bench.call("play", error=True, nonsense=1)
     await bench.call("nonsense", error=True)
 
@@ -531,3 +540,91 @@ async def test_mcp_protocol(bench):
 def test_names_and_durations():
     assert safe_name("../a/b:c?.mp3") == "a_b_c_.mp3" and safe_name("///") == "audio"
     assert [seconds(value) for value in ("328.05", "5:28", "1:00:01", None, "?")] == [328.05, 328, 3601, 0, 0]
+
+
+# --- the contract of a group ---
+
+class Lights(ToolGroup):
+    """The smallest group: what tools/<new>.py has to contain."""
+    prompt = "Свет включай инструментом light."
+
+    def __init__(self):
+        self.closed = False
+
+    @tool("Включить свет.", ("room",), room=text("комната"), level={"type": "integer", "description": "яркость"})
+    async def light(self, room: str, level: int = 100) -> dict:
+        if room == "нигде":
+            raise ToolError("нет такой комнаты")
+        return {"on": room, "level": level + 0}  # a level that is not a number is a TypeError in here
+
+    async def close(self):
+        self.closed = True
+
+
+class Broken(ToolGroup):
+    async def close(self):
+        raise RuntimeError("stuck")
+
+
+def answer(server, name, **arguments):
+    result = asyncio.run(server._call(name, arguments))
+    return result["isError"], result["content"][0]["text"]
+
+
+def test_a_new_group_needs_nothing_else():
+    server = ToolServer(KEY, [Lights()])
+    assert answer(server, "light", room="кухня") == (False, '{"on": "кухня", "level": 100}')
+    assert answer(server, "light", room="нигде") == (True, "нет такой комнаты")
+    assert [handler.schema for handler in server._tools.values()] == [{
+        "name": "light", "description": "Включить свет.", "inputSchema": {
+            "type": "object", "required": ["room"], "properties": {
+                "room": {"type": "string", "description": "комната"},
+                "level": {"type": "integer", "description": "яркость"}}}}]
+
+
+@pytest.mark.parametrize("arguments", [{}, {"room": "кухня", "colour": "red"}])
+def test_a_mistake_of_the_model_is_not_a_bug(caplog, arguments):
+    failed, said = answer(ToolServer(KEY, [Lights()]), "light", **arguments)
+    assert failed and "неверные аргументы" in said
+    assert [(record.levelname, record.exc_info) for record in caplog.records] == [("WARNING", None)]
+
+
+def test_a_type_error_inside_a_tool_is_a_bug(caplog):
+    failed, said = answer(ToolServer(KEY, [Lights()]), "light", room="кухня", level="ярко")
+    assert failed and "внутренняя ошибка" in said and "неверные аргументы" not in said
+    assert "Traceback" in caplog.text and "level + 0" in caplog.text
+
+
+def test_two_tools_with_one_name_fail_at_start():
+    with pytest.raises(ValueError, match="light"):
+        ToolServer(KEY, [Lights(), Lights()])
+
+
+@pytest.mark.parametrize("group", [MusicTools, DeviceTools, HomeTools, Lights])
+def test_schemas_match_the_methods(group):
+    handlers = object.__new__(group).tools()
+    assert handlers and group.prompt
+    for handler in handlers:
+        schema, expected = handler.schema["inputSchema"], inspect.signature(handler).parameters
+        assert set(schema["properties"]) == set(expected), handler
+        assert schema["required"] == [name for name, item in expected.items() if item.default is item.empty], handler
+        assert inspect.iscoroutinefunction(handler) and handler.schema["description"], handler
+
+
+def test_tools_are_promised_only_while_the_server_runs(caplog):
+    async def run():
+        lights = Lights()
+        first, second = ToolServer(KEY, [Broken(), lights]), ToolServer(KEY, [Lights()])
+        agent = HermesClient(Config(), None, lambda: first.prompts)
+        assert NO_TOOLS in agent.instructions() and Lights.prompt not in agent.instructions()
+        port = await first.start(0)
+        assert f" {Lights.prompt} {UNTRUSTED}" in agent.instructions() and NO_TOOLS not in agent.instructions()
+        with pytest.raises(OSError):
+            await second.start(port)
+        assert second.prompts == []
+        await second.close()
+        await first.close()
+        assert lights.closed and "Broken cannot be closed" in caplog.text
+    asyncio.run(run())
+    alone = HermesClient(Config(), None).instructions()  # ./pibox ask
+    assert NO_TOOLS in alone and UNTRUSTED in alone
