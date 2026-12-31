@@ -69,8 +69,10 @@ async def prefetch[T](source: AsyncIterator[T], size: int) -> AsyncIterator[T]:
         await task  # raises the source's error
     finally:
         task.cancel()
-        with contextlib.suppress(asyncio.CancelledError, Exception):
-            await task
+        # Not `await task`: its CancelledError could not be told from a cancellation of our own caller.
+        await asyncio.wait([task])
+        if not task.cancelled():
+            task.exception()  # the consumer has left, nobody else needs it
 
 
 class Assistant:
