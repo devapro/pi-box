@@ -12,6 +12,7 @@ import aiohttp
 
 from ..errors import ToolError
 from .player import Track, is_url, probe
+from .stations import Blacklist, Blacklisted
 
 log = logging.getLogger(__name__)
 
@@ -53,8 +54,8 @@ def safe_name(name: str) -> str:
 
 
 class Library:
-    def __init__(self, folder: Path, http: aiohttp.ClientSession) -> None:
-        self.folder, self._http = folder, http
+    def __init__(self, folder: Path, http: aiohttp.ClientSession, blacklist: Blacklist) -> None:
+        self.folder, self._http, self._blacklist = folder, http, blacklist
         self.radio, self.archive = RADIO, ARCHIVE  # replaced in tests
 
     # --- search ---
@@ -113,6 +114,15 @@ class Library:
     # --- what the agent asks to play -> tracks ---
 
     async def tracks(self, source: str) -> list[Track]:
+        """What to give to the player. Everything that plays comes from here, so a blacklisted station never does."""
+        tracks = await self._find(source)
+        station = tracks[0]
+        if station.live and (self._blacklist.blocks(station.source, station.title)
+                             or self._blacklist.blocks(source, "")):
+            raise Blacklisted(station.title)
+        return tracks
+
+    async def _find(self, source: str) -> list[Track]:
         source = source.strip()
         if is_url(source):
             url = await self._unwrap(source)
@@ -181,7 +191,7 @@ class Library:
         """Save a file or a whole archive.org item. Returns names relative to the music folder."""
         if not is_url(source) and not source.startswith("archive:"):
             raise ToolError("скачать можно только адрес http или archive:")
-        tracks = await self.tracks(source)
+        tracks = await self._find(source)
         if tracks[0].live:
             raise ToolError("это прямой эфир, у него нет конца: его можно только слушать")
         folder, saved = self.folder, []

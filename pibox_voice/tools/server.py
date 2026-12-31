@@ -23,7 +23,7 @@ from ..errors import ToolError
 from ..home import MAX_DEVICES, Home
 from ..music.media import MAX_TRACKS, Library
 from ..music.player import Player, Track, is_url, probe
-from ..music.stations import Blacklist, Favorites
+from ..music.stations import Blacklist, Blacklisted, Favorites
 from ..music.volume import Volume
 
 log = logging.getLogger(__name__)
@@ -237,6 +237,7 @@ class ToolServer:
                 if track and track.live and self._blacklist.blocks(track.source, track.title):
                     self._player.stop()
                     result["stopped"] = track.title
+                self._player.drop(lambda item: item.live and self._blacklist.blocks(item.source, item.title))
                 return result
             case "remove":
                 return self._blacklist.remove(str(station))
@@ -265,13 +266,12 @@ class ToolServer:
                                        return_exceptions=True)
         tracks, problems = [], []
         for source, result in zip(sources, results):
-            if isinstance(result, ToolError):
+            if isinstance(result, Blacklisted):
+                problems.append(str(result))
+            elif isinstance(result, ToolError):
                 problems.append(f"{source}: {result}")
             elif isinstance(result, BaseException):
                 raise result
-            elif result[0].live and (self._blacklist.blocks(result[0].source, result[0].title)
-                                     or self._blacklist.blocks(source, "")):
-                problems.append(f"{result[0].title}: станция в чёрном списке пользователя")
             else:
                 tracks += result
         if not tracks:

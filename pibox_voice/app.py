@@ -56,7 +56,8 @@ def build(config: Config, http: aiohttp.ClientSession) -> Service:
                           tts.create(config, http), speaker, player, lamps)
     home = Home(http, config.tuya_url, config.tuya_api_key, config.tuya_allow_risky,
                 lambda: assistant.heard) if config.tuya_api_key else None
-    tools = ToolServer(player, Library(config.path(config.music_dir), http), Favorites(memory), Blacklist(memory),
+    blacklist = Blacklist(memory)
+    tools = ToolServer(player, Library(config.path(config.music_dir), http, blacklist), Favorites(memory), blacklist,
                        volume, bluetooth, camera.Camera(config.camera_rotation), assistant.on_camera,
                        config.hermes_key, home)
     microphone = Microphone(device, config.mic_channel, config.mic_gain_db, on_fault=assistant.on_fault)

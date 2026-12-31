@@ -127,9 +127,10 @@ class Bench:
         memory = Memory(self.folder / "memory.json")
         self.bluetooth, self.shots = Bluetooth(self.speaker, memory), []
         async with aiohttp.ClientSession() as self.http:
-            self.library = Library(self.music, self.http)
+            blacklist = Blacklist(memory)
+            self.library = Library(self.music, self.http, blacklist)
             self.library.radio, self.library.archive = (self.url,), self.url
-            server = ToolServer(self.player, self.library, Favorites(memory), Blacklist(memory),
+            server = ToolServer(self.player, self.library, Favorites(memory), blacklist,
                                 Volume(self.speaker, self.player, memory), self.bluetooth, Camera(180), self.shots.append, KEY)
             self.mcp = f"http://127.0.0.1:{await server.start(0)}/mcp"
             try:
@@ -446,6 +447,24 @@ async def test_blacklisted_station_disappears(bench):
     assert "чёрном списке" in await bench.call("radio_search", query="fm")
     write_wav(bench.music / "Jazz.wav", 1)
     await bench.call("play", sources=["Jazz.wav"])  # the list is about radio, not about own files
+
+
+@scenario
+async def test_a_queued_station_is_dropped_when_it_is_blacklisted(bench):
+    bad, one, two = Track("http://a/1", "Шансон FM"), Track("http://b/2", "Маяк"), Track("/m/Шансон.mp3", "Шансон", 9.0)
+    bench.player.hold()  # nothing has to sound here
+    bench.player.play([bad, one, bad, two])
+    bench.player.skip(1)
+    assert "stopped" not in await bench.call("radio_blacklist", action="add", word="шансон")
+    assert bench.player.tracks == [one, two] and bench.player.track == one
+
+
+@scenario
+async def test_a_favorite_that_leads_to_a_blacklisted_station_does_not_play(bench):
+    await bench.call("favorites", action="add", source=bench.url + "/list.pls", name="Джаз")
+    await bench.call("radio_blacklist", action="add", source=bench.url + "/live", name="Тест")
+    assert "чёрном списке" in await bench.call("favorites", error=True, action="play", station="1")
+    assert not bench.player.track
 
 
 def test_what_the_blacklist_blocks(tmp_path):

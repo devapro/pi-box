@@ -11,7 +11,7 @@ import contextlib
 import json
 import logging
 import re
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from dataclasses import dataclass
 
 import numpy as np
@@ -128,6 +128,14 @@ class Player:
         self.index, self.position, self.paused = self.index + step, 0.0, False
         self._start()
         return True
+
+    def drop(self, unwanted: Callable[[Track], bool]) -> None:
+        """Take tracks out of the rest of the queue, on both sides of the current one."""
+        before, now, after = (self.tracks[:self.index], self.tracks[self.index:self.index + 1],
+                              self.tracks[self.index + 1:])
+        before = [track for track in before if not unwanted(track)]
+        self.tracks = before + now + [track for track in after if not unwanted(track)]
+        self.index = len(before)
 
     def hold(self) -> None:
         self._held = True
