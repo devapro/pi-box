@@ -86,20 +86,22 @@ apt_install() {
         || die "не удалось установить пакеты: ${missing[*]}"
 }
 
+is_raspberry_pi() { grep -q "Raspberry Pi" /proc/device-tree/model 2>/dev/null; }
+
 check_system() {
     step "Проверяю систему"
     [ "$(id -u)" -ne 0 ] || die "запускайте от обычного пользователя, без sudo: ./install.sh"
     command -v sudo > /dev/null || die "нужна программа sudo"
     case "$ROOT$HOME" in *[[:space:]\|]*) die "путь к папке не должен содержать пробелов: $ROOT" ;; esac
     if [ "$TEST" = false ]; then
-        [ "$(uname -m)" = aarch64 ] || die "нужна 64-битная система (aarch64), а здесь $(uname -m). Поставьте Raspberry Pi OS Lite 64-bit"
-        grep -q "Raspberry Pi" /proc/device-tree/model 2>/dev/null || die "это не Raspberry Pi"
+        [ "$(uname -m)" = aarch64 ] || die "нужна 64-битная система (aarch64), а здесь $(uname -m). На Raspberry Pi поставьте Raspberry Pi OS Lite 64-bit"
+        is_raspberry_pi || info "Это не Raspberry Pi: I2S и GPIO настройте сами (docs/wiring.md, «Другие платы»)"
         [ -d /run/systemd/system ] || die "нужна система с systemd"
     fi
     local version free_mb needed_mb=6000
     # shellcheck source=/dev/null
     version="$(. /etc/os-release && echo "${VERSION_ID:-0}")"
-    [ "${version%%.*}" -ge 13 ] 2>/dev/null || die "нужна Raspberry Pi OS на Debian 13 (trixie) или новее, а здесь версия $version"
+    [ "${version%%.*}" -ge 13 ] 2>/dev/null || die "нужна Raspberry Pi OS или другая система на Debian 13 (trixie) или новее, а здесь версия $version"
     [ ! -x "$HERMES" ] || needed_mb=1500
     free_mb="$(df -Pm "$HOME" | awk 'NR == 2 { print $4 }')"
     [ "$free_mb" -ge "$needed_mb" ] || die "мало места: свободно $free_mb МБ, нужно $needed_mb МБ"
@@ -239,6 +241,29 @@ replace_file() {
     sudo cp "$1" "$2"
 }
 
+configure_zram() {
+    if ! grep -q zram /proc/swaps; then
+        apt_install systemd-zram-generator
+        printf '[zram0]\nzram-size = ram / 2\ncompression-algorithm = zstd\n' \
+            | sudo tee /etc/systemd/zram-generator.conf > /dev/null
+        sudo systemctl daemon-reload
+        sudo systemctl start systemd-zram-setup@zram0.service || info "zram включится после перезагрузки"
+    fi
+}
+
+# Boards other than Raspberry Pi: sound comes from the owner's own overlay or a USB card.
+configure_other_board() {
+    step "GPIO и память"
+    [ -n "$(env_get AUDIO_DEVICE)" ] || info "ВНИМАНИЕ: укажите в .env звуковое устройство AUDIO_DEVICE, список: arecord -l"
+    # Raspberry Pi OS has this group and rule, plain Debian does not.
+    sudo groupadd --force --system gpio
+    echo 'SUBSYSTEM=="gpio", KERNEL=="gpiochip*", GROUP="gpio", MODE="0660"' \
+        | sudo tee /etc/udev/rules.d/60-pibox-gpio.rules > /dev/null
+    sudo udevadm control --reload
+    sudo udevadm trigger --subsystem-match=gpio
+    configure_zram
+}
+
 configure_board() {
     step "Звук I2S и память"
     local boot=/boot/firmware temp
@@ -264,14 +289,7 @@ configure_board() {
         info "Включён учёт памяти для сервисов"
     fi
     rm -f "${temp:?}"
-
-    if ! grep -q zram /proc/swaps; then
-        apt_install systemd-zram-generator
-        printf '[zram0]\nzram-size = ram / 2\ncompression-algorithm = zstd\n' \
-            | sudo tee /etc/systemd/zram-generator.conf > /dev/null
-        sudo systemctl daemon-reload
-        sudo systemctl start systemd-zram-setup@zram0.service || info "zram включится после перезагрузки"
-    fi
+    configure_zram
 }
 
 configure_devices() {
@@ -287,7 +305,9 @@ configure_devices() {
     sudo rfkill unblock bluetooth || info "Bluetooth не включился, проверка: rfkill list"
     sudo systemctl enable --quiet bluetooth.service bluealsa.service || true
     sudo systemctl restart bluealsa.service || info "Звук по Bluetooth не запустился: journalctl -u bluealsa"
-    command -v rpicam-still > /dev/null || apt_install rpicam-apps-lite
+    if is_raspberry_pi; then
+        command -v rpicam-still > /dev/null || apt_install rpicam-apps-lite
+    fi
 }
 
 install_services() {
@@ -341,7 +361,7 @@ install_hermes
 install_browser
 configure
 if [ "$TEST" = false ]; then
-    configure_board
+    if is_raspberry_pi; then configure_board; else configure_other_board; fi
     configure_devices
 fi
 install_services

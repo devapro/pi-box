@@ -177,7 +177,7 @@ def test_button_failure_is_logged(monkeypatch, caplog):
     monkeypatch.setitem(sys.modules, "gpiod.line", line)
 
     async def run():
-        button.watch(17, lambda: None)
+        button.watch("/dev/gpiochip0", 17, lambda: None)
         await until(lambda: "the chip is gone" in caplog.text, 5)
     with caplog.at_level(logging.INFO):
         asyncio.run(run())

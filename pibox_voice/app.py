@@ -75,7 +75,7 @@ def build(config: Config, http: aiohttp.ClientSession) -> Service:
     memory = Memory(config.path(config.memory_file))
     speaker = Speaker(device, config.volume)
     detector = wake.create(config)
-    indicator = leds.Indicator(leds.Leds(config.led_listen_gpio, config.led_think_gpio))
+    indicator = leds.Indicator(leds.Leds(config.gpio_chip, config.led_listen_gpio, config.led_think_gpio))
     player = Player(speaker, config.music_volume)
     volume = Volume(speaker, player, memory)
     bluetooth = Bluetooth(speaker, memory)
@@ -110,7 +110,7 @@ async def serve(config: Config, service: Service) -> int:
         await service.tools.start(config.tools_port)
     except OSError as exc:  # the assistant works without music
         log.error("music and device tools are unavailable: %s", exc)
-    button.watch(config.button_gpio, assistant.on_button)
+    button.watch(config.gpio_chip, config.button_gpio, assistant.on_button)
     stop = asyncio.Event()
     for number in (signal.SIGTERM, signal.SIGINT):
         asyncio.get_running_loop().add_signal_handler(number, stop.set)

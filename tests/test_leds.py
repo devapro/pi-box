@@ -37,7 +37,7 @@ def lines(monkeypatch):
 
 
 def test_only_one_is_lit(lines):
-    leds = Leds(23, 24)
+    leds = Leds("/dev/gpiochip0", 23, 24)
     assert lines == {23: 0, 24: 0}
     leds.show(LISTEN)
     assert lines == {23: 1, 24: 0}
@@ -51,17 +51,17 @@ def test_only_one_is_lit(lines):
 
 
 def test_one_led_or_none(lines):
-    leds = Leds(-1, 24)
+    leds = Leds("/dev/gpiochip0", -1, 24)
     leds.show(LISTEN)
     assert lines == {24: 0}
-    assert not Leds(-1, -1).ready
+    assert not Leds("/dev/gpiochip0", -1, -1).ready
 
 
 def test_missing_gpio_is_not_fatal(lines, monkeypatch):
     def fail(*args, **kwargs):
         raise OSError("no chip")
     monkeypatch.setattr(sys.modules["gpiod"], "request_lines", fail)
-    leds = Leds(23, 24)
+    leds = Leds("/dev/gpiochip0", 23, 24)
     leds.show(LISTEN)
     leds.close()
     assert not leds.ready
@@ -69,7 +69,7 @@ def test_missing_gpio_is_not_fatal(lines, monkeypatch):
 
 def test_error_pattern_lights_them_in_turn(lines, monkeypatch):
     monkeypatch.setattr("pibox_voice.device.leds.STEP_SECONDS", 0)
-    leds, seen = Leds(23, 24), []
+    leds, seen = Leds("/dev/gpiochip0", 23, 24), []
     show = leds.show
 
     def record(*active):
@@ -91,7 +91,7 @@ def test_error_pattern_lights_them_in_turn(lines, monkeypatch):
     (Status(State.SPEAKING, agent_ready=False), (0, 0)),
 ])
 def test_indicator_shows_the_most_important(lines, status, lit):
-    Indicator(Leds(23, 24))(status)
+    Indicator(Leds("/dev/gpiochip0", 23, 24))(status)
     assert (lines[23], lines[24]) == lit
 
 
@@ -106,7 +106,7 @@ def test_everything_is_off_after_closing(lines, monkeypatch, status):
     monkeypatch.setattr("pibox_voice.device.leds.STEP_SECONDS", 0.01)
 
     async def scenario():
-        indicator = Indicator(Leds(23, 24))
+        indicator = Indicator(Leds("/dev/gpiochip0", 23, 24))
         indicator(status)
         await asyncio.sleep(0.005)
         assert lines[23] == 1

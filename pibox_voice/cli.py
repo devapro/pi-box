@@ -102,7 +102,7 @@ async def test_audio(config: Config) -> int:
 
 
 async def test_leds(config: Config) -> int:
-    lamps = leds.Leds(config.led_listen_gpio, config.led_think_gpio)
+    lamps = leds.Leds(config.gpio_chip, config.led_listen_gpio, config.led_think_gpio)
     if not lamps.ready:
         print("✗ Светодиоды выключены в .env или GPIO недоступен (подробности выше).")
         return 1

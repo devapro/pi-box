@@ -9,11 +9,10 @@ from datetime import timedelta
 
 log = logging.getLogger(__name__)
 
-CHIP = "/dev/gpiochip0"  # the 40-pin header on Raspberry Pi 4
 DEBOUNCE = timedelta(milliseconds=20)
 
 
-def watch(gpio: int, on_press: Callable[[], None]) -> None:
+def watch(chip: str, gpio: int, on_press: Callable[[], None]) -> None:
     """Call on_press in the event loop on every press. A missing button is not an error."""
     if gpio < 0:
         return
@@ -21,7 +20,7 @@ def watch(gpio: int, on_press: Callable[[], None]) -> None:
     try:
         import gpiod
         from gpiod.line import Bias, Edge
-        request = gpiod.request_lines(CHIP, consumer="pibox", config={gpio: gpiod.LineSettings(
+        request = gpiod.request_lines(chip, consumer="pibox", config={gpio: gpiod.LineSettings(
             edge_detection=Edge.FALLING, bias=Bias.PULL_UP, debounce_period=DEBOUNCE)})
     except (ImportError, OSError, ValueError) as exc:
         log.error("button on GPIO%d is unavailable: %s", gpio, exc)

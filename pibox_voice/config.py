@@ -119,9 +119,10 @@ class Config:
     mic_gain_db: float = setting("MIC_GAIN_DB", 18.0, number(float, -20, 60))
     volume: int = setting("VOLUME", 70, number(int, 0, 100))
     music_volume: int = setting("MUSIC_VOLUME", 60, number(int, 0, 100))
-    button_gpio: int = setting("BUTTON_GPIO", 17, number(int, -1, 27))
-    led_listen_gpio: int = setting("LED_LISTEN_GPIO", 23, number(int, -1, 27))
-    led_think_gpio: int = setting("LED_THINK_GPIO", 24, number(int, -1, 27))
+    button_gpio: int = setting("BUTTON_GPIO", 17, number(int, -1, 511))
+    led_listen_gpio: int = setting("LED_LISTEN_GPIO", 23, number(int, -1, 511))
+    led_think_gpio: int = setting("LED_THINK_GPIO", 24, number(int, -1, 511))
+    gpio_chip: str = setting("GPIO_CHIP", "/dev/gpiochip0")  # the 40-pin header on Raspberry Pi 4
     camera_rotation: int = setting("CAMERA_ROTATION", 0, lambda value: int(choice("0", "180")(value)))
     audio_device: str = setting("AUDIO_DEVICE", "")
     tuya_api_key: str = setting("TUYA_API_KEY", "", secret=True)
@@ -175,7 +176,9 @@ class Config:
             # deploy/common.sh passes it through a systemd environment file.
             if any(char.isspace() or char in "'\"\\" for char in password):
                 raise ConfigError("В DASHBOARD_PASSWORD нельзя использовать пробелы, кавычки и обратную косую черту")
-        taken = dict.fromkeys(SOUND_GPIO, "звуком")
+        # Another sound card means another board or USB sound: these numbers are then ordinary lines.
+        voicehat = not self.audio_device or "googlevoi" in self.audio_device.lower()
+        taken = dict.fromkeys(SOUND_GPIO if voicehat else (), "звуком")
         for name, gpio in (("BUTTON_GPIO", self.button_gpio), ("LED_LISTEN_GPIO", self.led_listen_gpio),
                            ("LED_THINK_GPIO", self.led_think_gpio)):
             if gpio >= 0 and gpio in taken:

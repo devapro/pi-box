@@ -6,7 +6,6 @@ import itertools
 import logging
 
 from ..status import State, Status
-from .button import CHIP
 
 log = logging.getLogger(__name__)
 
@@ -22,7 +21,7 @@ STEP_SECONDS = 0.25  # two blinks a second
 
 
 class Leds:
-    def __init__(self, listen_gpio: int, think_gpio: int) -> None:
+    def __init__(self, chip: str, listen_gpio: int, think_gpio: int) -> None:
         self._gpios = {name: gpio for name, gpio in ((LISTEN, listen_gpio), (THINK, think_gpio)) if gpio >= 0}
         self._request = None
         if not self._gpios:
@@ -31,7 +30,7 @@ class Leds:
             import gpiod
             from gpiod.line import Direction, Value
             self._values = {True: Value.ACTIVE, False: Value.INACTIVE}
-            self._request = gpiod.request_lines(CHIP, consumer="pibox-leds", config={
+            self._request = gpiod.request_lines(chip, consumer="pibox-leds", config={
                 tuple(self._gpios.values()): gpiod.LineSettings(
                     direction=Direction.OUTPUT, output_value=Value.INACTIVE)})
         except (ImportError, OSError, ValueError) as exc:

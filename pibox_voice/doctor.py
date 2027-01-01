@@ -122,7 +122,8 @@ async def doctor(config: Config, with_audio: bool) -> int:
     if with_audio:
         pcm = await record(config, 1)
         report(bool(pcm), f"микрофон отвечает, уровень {decibels(pcm):.0f} дБ",
-               "микрофон не отвечает: проверьте провода и блок pi-box в /boot/firmware/config.txt")
+               "микрофон не отвечает: проверьте провода и блок pi-box в /boot/firmware/config.txt, "
+               "а на другой плате – I2S и AUDIO_DEVICE")
         if pcm and not any(pcm):
             report(False, "", "с микрофона идут одни нули: проверьте провод SD и MIC_CHANNEL")
     try:

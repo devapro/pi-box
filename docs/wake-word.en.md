@@ -4,7 +4,7 @@
 
 ## "Hey Jarvis" (default)
 
-A ready-made microWakeWord model that puts almost no load on the processor. It was trained on English speech, so say the phrase in English: with a Russian accent it works worse. In a trial with synthesised voices, the English pronunciation was recognised reliably, while the Russian one scored 0.86 against a threshold of 0.97.
+This is a ready-made microWakeWord model that puts almost no load on the processor. It was trained on English speech, so say the phrase in English: with a Russian accent it works worse. In a trial with synthesised voices, the English pronunciation was recognised reliably, while the Russian one scored 0.86 against a threshold of 0.97.
 
 If it works poorly, lower the threshold in `.env` and run `./pibox restart`:
 
@@ -21,13 +21,13 @@ WAKE_ENGINE=vosk
 WAKE_WORD=джарвис
 ```
 
-Then run `./install.sh`: it downloads the model. Any word or phrase from the Vosk dictionary will do. If the word is not in the dictionary, `./pibox doctor` will say so.
+Then run `./install.sh`, which downloads the model. Any word or phrase from the Vosk dictionary will do. If the word is not in the dictionary, `./pibox doctor` will say so.
 
-The price is about 200 MB of memory and a constant processor load, because the board recognises all speech around it. That speech is not sent anywhere. For permanent use it is better to train your own model.
+Vosk takes about 200 MB of memory and loads the processor constantly, because the board recognises all speech around it. That speech is not sent anywhere. For permanent use it is better to train your own model.
 
 ## Your own microWakeWord model
 
-Train it on a Linux PC, not on the Raspberry Pi. A ready pipeline with an example for the Russian "Джарвис": [microwakeword-trainer](https://github.com/interkelstar/microwakeword-trainer). According to its description it needs about 15 GB of space and 8–14 hours on a CPU, less with a GPU. You do not need to record your voice: the samples are synthesised.
+Train it on a Linux PC, not on the Raspberry Pi. A ready pipeline with an example for the Russian "Джарвис" is in [microwakeword-trainer](https://github.com/interkelstar/microwakeword-trainer). According to its description it needs about 15 GB of space and 8–14 hours on a CPU, less with a GPU. You do not need to record your voice: the samples are synthesised.
 
 ```bash
 git clone https://github.com/interkelstar/microwakeword-trainer.git
@@ -73,7 +73,7 @@ The files must be next to each other, and the name of the `.tflite` must match t
 
 ### How to choose a word
 
-- Three syllables or more, rare in everyday speech. "Джарвис" (Jarvis) is better than "Дом" (house).
+- Choose a word of three syllables or more, rare in everyday speech. "Джарвис" (Jarvis) is better than "Дом" (house).
 - Add similar words to `negative_phrases`.
 - If the model often makes mistakes at home, collect recordings of those mistakes and retrain it: in the experience of the pipeline's author, this helps the most.
 

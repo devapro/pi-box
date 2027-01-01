@@ -38,7 +38,7 @@ def test_values_and_environment_priority(tmp_path):
     assert (config.volume, config.mic_gain_db, config.mic_channel) == (40, 12.5, "mix")
 
 
-@pytest.mark.parametrize("line", ["VOLUME=loud", "VOLUME=101", "MIC_CHANNEL=up", "WAKE_THRESHOLD=2", "BUTTON_GPIO=99",
+@pytest.mark.parametrize("line", ["VOLUME=loud", "VOLUME=101", "MIC_CHANNEL=up", "WAKE_THRESHOLD=2", "BUTTON_GPIO=999",
                                   "AGENT_LANGUAGE=english", "AGENT_SILENCE_SECONDS=5", "STT_LANGUAGES=ru;en"])
 def test_bad_values_name_the_setting(tmp_path, line):
     with pytest.raises(ConfigError, match=line.split("=")[0]):
@@ -99,6 +99,7 @@ def test_one_openrouter_key_is_enough(tmp_path):
 
 @pytest.mark.parametrize("line, ok", [("LED_LISTEN_GPIO=18", False), ("LED_LISTEN_GPIO=17", False),
                                       ("LED_THINK_GPIO=23", False), ("BUTTON_GPIO=20", False),
+                                      ("BUTTON_GPIO=20\nAUDIO_DEVICE=plughw:CARD=Device", True),
                                       ("LED_LISTEN_GPIO=-1\nLED_THINK_GPIO=-1\nBUTTON_GPIO=-1", True)])
 def test_gpio_conflicts(tmp_path, line, ok):
     config = load(write(tmp_path, "OPENAI_API_KEY=a\n" + line), {})
