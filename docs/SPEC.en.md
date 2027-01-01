@@ -69,6 +69,7 @@ Two systemd services: `pibox-hermes` (the gateway with the API server) and `pibo
 | LISTENING | end of speech (~0.8 s of silence) | THINKING, signal |
 | LISTENING | no speech for 6 s | IDLE |
 | LISTENING | button | IDLE |
+| THINKING | only a request to stop was recognized ("stop", "be quiet") | same as the button: IDLE, music off, Hermes is not asked |
 | THINKING | the sound of the first sentence arrived | SPEAKING |
 | THINKING / SPEAKING | button | request and sound cancelled, IDLE |
 | SPEAKING | end of the answer | LISTENING without the wake word for `FOLLOWUP_SECONDS`, then IDLE |

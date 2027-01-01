@@ -1,6 +1,6 @@
 import pytest
 
-from pibox_voice.voice.text import MAX_CHARS, SentenceSplitter, clean, cut_notice
+from pibox_voice.voice.text import MAX_CHARS, SentenceSplitter, clean, cut_notice, is_stop
 
 
 def split(text, size=3):
@@ -54,3 +54,19 @@ def test_markdown_urls_and_emoji_are_removed():
 
 def test_nothing_to_say():
     assert split("*** --- 😀\n\n```\n```") == []
+
+
+@pytest.mark.parametrize("text", [
+    "Стоп.", "стоп", "Стоп, стоп, стоп!", "Всё, хватит.", "Остановись, пожалуйста", "Джарвис, стоп!", "Стой",
+    "Замолчи", "Хватит говорить.", "Перестань", "Stop.", "Stop it, please", "Hey Jarvis, stop!", "Be quiet."])
+def test_request_to_stop(text):
+    assert is_stop(text)
+
+
+@pytest.mark.parametrize("text", [
+    "Выключи радио", "Останови радио", "Стоп радио", "Стоп, выключи свет", "Останови музыку", "Хватит музыки",
+    "Выключи", "Пауза", "Останови таймер", "Останови шторы", "Не останавливайся", "Включи песню Стоп", "Что значит стоп?",
+    "Стоп-кран это что?", "Мне хватит двух яиц?", "Всё", "Спасибо", "Отмена", "Нет", "Stop the music",
+    "Turn off the radio", "Stop the timer", "Don't stop", "Play Don't Stop Me Now", "", "..."])
+def test_ordinary_requests_are_not_a_stop(text):
+    assert not is_stop(text)

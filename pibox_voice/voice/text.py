@@ -18,6 +18,14 @@ _ABBREVIATION = re.compile(
     r"|mr|mrs|ms|dr|prof|vs"
     r"|[А-ЯЁA-Z])\.$", re.I)
 
+# The whole phrase has to consist of these: "стоп" stops the assistant, "стоп музыка" is a request for the agent.
+_TALKING = "говорить|болтать|рассказывать|читать|отвечать"
+_STOP = (rf"стоп|стой|остановись|остановитесь|замолчи|замолчите|помолчи|хватит(?: {_TALKING})?"
+         rf"|(?:прекрати|перестань|прекратите|перестаньте)(?: {_TALKING})?"
+         r"|stop(?: it| talking| speaking| reading)?|shut up|be quiet")
+_FILLER = "ну|все|пожалуйста|спасибо|эй|джарвис|please|thanks|thank you|ok|okay|hey|jarvis"
+_STOP_PHRASE = re.compile(rf"(?:(?:{_FILLER}) )*(?:{_STOP})(?: (?:{_STOP}|{_FILLER}))*")
+
 MIN_CHARS = 12
 MAX_CHARS = 280
 
@@ -39,6 +47,11 @@ def clean(text: str) -> str:
 
 def speakable(text: str) -> bool:
     return any(char.isalnum() for char in text)
+
+
+def is_stop(text: str) -> bool:
+    """The user asks the assistant itself to stop, and nothing else."""
+    return bool(_STOP_PHRASE.fullmatch(" ".join(re.findall(r"\w+", text.casefold().replace("ё", "е")))))
 
 
 def cut_notice(answer: str) -> str:

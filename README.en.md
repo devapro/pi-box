@@ -122,6 +122,8 @@ cd pi-box
 
 Pressing the button during recording, thinking or the answer stops everything. While the assistant is thinking and speaking it does not hear you, so only the button can interrupt it. A quiet double beep every few seconds means "still thinking".
 
+Instead of a second press you can say "Stop", "Stop talking" or "Be quiet" while the assistant is listening: after "Hey Jarvis" or right after an answer. It goes silent and turns the music off without asking the model. Only the whole phrase works this way: "Turn off the radio", "Stop the music" or "Stop the timer" are ordinary requests.
+
 ### Music and radio
 
 Ask in ordinary words:

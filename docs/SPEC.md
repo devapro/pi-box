@@ -69,6 +69,7 @@ MAX98357A ◄─ ALSA ◄──┴── TTS по предложениям ◄�
 | LISTENING | конец речи (тишина ~0.8 с) | THINKING, сигнал |
 | LISTENING | нет речи 6 с | IDLE |
 | LISTENING | кнопка | IDLE |
+| THINKING | распознана только просьба остановиться («стоп», «хватит») | как кнопка: IDLE, музыка выключена, Hermes не спрашивается |
 | THINKING | пришёл звук первого предложения | SPEAKING |
 | THINKING / SPEAKING | кнопка | отмена запроса и звука, IDLE |
 | SPEAKING | конец ответа | LISTENING без слова активации на `FOLLOWUP_SECONDS`, затем IDLE |

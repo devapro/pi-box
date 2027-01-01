@@ -22,7 +22,7 @@ from ..speech.stt import Transcriber
 from ..speech.tts import Synthesizer
 from ..status import State, Status, Watcher
 from .recorder import Recorder
-from .text import SentenceSplitter, cut_notice
+from .text import SentenceSplitter, cut_notice, is_stop
 from .wake import WakeWord
 
 log = logging.getLogger(__name__)
@@ -220,7 +220,7 @@ class Assistant:
         self._task.add_done_callback(self._finished)
 
     def _cancel(self) -> None:
-        self._player.stop()  # the button means silence, for music too
+        self._player.stop()  # the button and "stop" mean silence, for music too
         self._abandon()
         self._idle()
 
@@ -438,7 +438,11 @@ class Assistant:
                 await self._speaker.play(TONE_NOTHING)
                 return
             log.info("question: %d characters", len(text))
-            self.heard = (self.heard[0] + 1, text)
+            self.heard = (self.heard[0] + 1, text)  # "stop" counts too: it leaves nothing to confirm
+            if is_stop(text):
+                log.info("asked to stop")
+                self._cancel()  # the same as the button; this very task is cancelled as well
+                return
             self._update(question=text, answer="")
             waiting = self._spawn(self._waiting_tones())
             try:

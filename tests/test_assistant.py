@@ -379,6 +379,49 @@ async def test_music_waits_for_the_conversation_and_skips_the_followup():
 
 
 @scenario
+async def test_saying_stop_is_the_same_as_the_button():
+    world = World()
+    world.player.play([Track("/missing.wav", "song", 100.0)])
+    world.stt.text = "Стоп."
+    world.box.on_button()
+    await world.say()
+    await world.state(State.IDLE)
+    await world.until(lambda: not world.box._background)
+    assert not world.player.track and not world.agent.asked and not world.tts.spoken
+    assert world.speaker.stops and world.agent.stops == 1 and not world.box.status.error
+    assert world.box.heard == (1, "Стоп.")  # a later "yes" must not confirm what was asked before it
+    world.stt.text = "Вопрос"
+    world.box.on_button()
+    await world.say(2)
+    await world.until(lambda: world.agent.asked)  # the next conversation works
+    await world.box.close()
+
+
+@scenario
+async def test_stop_in_a_followup():
+    world = World()
+    world.box.on_button()
+    await world.say()
+    await world.listening(2)
+    world.stt.text = "Хватит"
+    await world.say(2)
+    await world.state(State.IDLE)
+    assert len(world.agent.asked) == 1 and len(World.recorders) == 2
+
+
+@scenario
+async def test_request_to_turn_off_the_radio_goes_to_the_agent():
+    world = World()
+    world.player.play([Track("/missing.wav", "song", 100.0)])
+    world.stt.text = "Выключи радио"
+    world.box.on_button()
+    await world.say()
+    await world.until(lambda: world.agent.asked)
+    assert world.agent.asked[0][0] == "Выключи радио" and world.player.track
+    await world.box.close()
+
+
+@scenario
 async def test_every_phrase_is_counted_for_confirmations():
     world = World(followup_seconds=5)
     world.box.on_button()
