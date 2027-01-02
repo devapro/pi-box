@@ -2,7 +2,9 @@
 
 [Русский](README.md) | **English**
 
-pi-box is a voice assistant for Raspberry Pi and other single-board computers with GPIO and at least 2 GB of memory. Say "Hey Jarvis" or press a button, ask a question and hear the answer in the same language.
+pi-box is a voice assistant for Raspberry Pi and other single-board computers with GPIO and at least 2 GB of memory. Say "Hey Jarvis" ("Хей, Джарвис" in Russian) or press a button, ask a question and hear the answer in the same language.
+
+The wake word [can be changed](#your-own-wake-word), for example to the Russian "Джарвис".
 
 It searches the web, opens pages, plays radio and music, sets timers and alarms, controls a Tuya smart home and, with a camera, can look at what is in front of it. Questions are handled by [Hermes Agent](https://github.com/NousResearch/hermes-agent) with a cloud model from OpenAI or [OpenRouter](https://openrouter.ai): it remembers what matters and can work with files.
 
@@ -125,7 +127,7 @@ cd pi-box
 
 ## How to use it
 
-1. Say "Hey Jarvis" or press the button. Two rising notes sound and the "listening" LED turns on.
+1. Say "Hey Jarvis" ("Хей, Джарвис" in Russian, preferably with English pronunciation) or [your own wake word](#your-own-wake-word), or press the button. Two rising notes sound and the "listening" LED turns on.
 2. Ask your question. The assistant detects the end of the phrase by the pause and gives a short beep. The second LED is on while the answer is being prepared.
 3. After the answer the two notes sound again: for 6 seconds you can continue without the wake word.
 
